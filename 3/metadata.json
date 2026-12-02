@@ -1,0 +1,59 @@
+{
+  "cli_version": "0.12.2",
+  "checkpoint_id": "01M8TZ14F98RHVZ7GE40D67YJA",
+  "session_id": "01a235c8-83d8-71e2-9873-06c3f0710602",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-02T08:48:12.192011Z",
+  "branch": "feat/task-progress",
+  "checkpoints_count": 4,
+  "save_step_count": 4,
+  "files_touched": [
+    "AIusage.xcodeproj/project.pbxproj",
+    "AIusage/Agy/AgyTokenScanner.swift",
+    "AIusage/Agy/AgyUsageModels.swift",
+    "AIusage/App/AppState.swift",
+    "AIusage/Claude/ClaudeUsageModels.swift",
+    "AIusage/MenuBar/MenuBarController.swift",
+    "AIusage/Office/CompanyOfficeView.swift",
+    "AIusage/Office/OfficeActors.swift",
+    "AIusage/Office/OfficeEdwardRoutine.swift",
+    "AIusage/Office/OfficeFloor.swift",
+    "AIusage/Office/OfficeState.swift",
+    "AIusage/Pets/PetModels.swift",
+    "AIusage/Pets/PetsMenuView.swift",
+    "AIusage/Tasks/TaskProgressScanner.swift",
+    "AIusage/Tasks/TaskProgressSection.swift",
+    "AIusage/Views/AgyUsageView.swift",
+    "AIusage/Views/MeterPopoverView.swift",
+    "README.md"
+  ],
+  "agent": "Codex",
+  "model": "gpt-6.2-sol",
+  "turn_id": "ac917c5462b1",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 598155,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 12378240,
+    "output_tokens": 81267,
+    "api_call_count": 89,
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 49781,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 49781,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 4
+  }
+}

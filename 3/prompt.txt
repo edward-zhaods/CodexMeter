@@ -1,0 +1,174 @@
+# AIusage 窗口布局调整与作息社交
+
+角色声明：你是本任务的开发人员。直接实现，不要委派给其他 CLI 或代理，完成后把交付说明作为最终回复。
+
+## 背景
+AIusage（`/Users/edward/Desktop/AIusage`，Swift 6 + SwiftUI，macOS 14+）。在上一个任务（组长改名、人物形象、Edward 闲逛）的工作区上继续，保留所有未提交改动。详情窗口现在是：左边公司房间场景 + 底部状态文字栏，右边 360pt 侧栏（复用 `AgentStatusPanel`：三行 agent + 任务进度区 + 退出/版本）。菜单栏弹出菜单也用 `AgentStatusPanel`。
+
+## Edward 的反馈（全部要做）
+1. **窗口太小**：默认窗口明显放大。按当前屏幕可见区域计算，默认约占屏幕宽度 80%、高度不超过可见高度 85%，场景等比放大、像素清晰；窗口仍居中打开。允许用户拖拽调整窗口大小（加 `.resizable`），内容随之等比缩放，设一个合理的最小尺寸。
+2. **右侧侧栏去掉“退出”和版本号那一行**（仅窗口侧栏；菜单栏弹出菜单保持原样，仍有退出和版本）。
+3. **右侧侧栏只显示任务列表**：去掉三行 agent，只保留任务进度区（规则不变：最多 10 条、完成即消失、4 秒刷新）。侧栏高度与左侧（房间场景 + 底部状态栏）整体**上下对齐**，同高；任务多时侧栏内部滚动。顶部加一个小标题“任务”；没有任务时显示一行灰字“暂无任务”，侧栏仍保持同高。
+4. **底部状态栏每个人加上额度**：在每个人的状态后面加上剩余额度和重置日期，数据与菜单行一致（`appState.quotaGlance(for:)`）：
+   - 劳工A（Codex）、劳工B（AGY）：如 `劳工A：工作中 · 剩余 93% · 12月9日重置`；
+   - 组长（Claude）没有额度，显示今日 Token：`组长：工作中 · 今日 82M`。
+   - 数据还在加载或失败时显示 glance 给出的文案（如“同步中”“读取失败”）。三段宽度放得下，不截断状态文字。
+5. **作息与社交（改状态规则）**：
+   - **睡觉最多 7 小时**：空闲 ≥ 2 小时去睡觉；睡满 7 小时（即空闲 ≥ 9 小时）就起床，进入“醒着闲逛循环”：健身房健身 → 回自己工位看手机 → 如果有同事正在工作，走到他工位旁边站着聊天（双方冒对话气泡，如“在忙啥”“快好了”“加油”），没人工作就在工位继续看手机或溜达。每段持续几分钟（带种子的伪随机，可复现），循环往复，直到再次有活（工作中）立刻回工位打字。
+   - **一起闲聊**：三个 agent 里有 ≥ 2 个处于醒着的空闲状态（发呆/看手机/健身/醒着闲逛，不含睡觉和工作中）时，时不时（例如每 10–15 分钟一次，每次 2–3 分钟）一起走到大厅某个聚集点站成一圈聊天，头顶轮流冒对话气泡；Edward 闲逛日程里偶尔也可以加入。聊完各自回到原本该在的位置。
+   - 正在工作的人不会被拉去闲聊，只会被醒着的同事“探班”。
+   - 底部状态栏文案相应扩展：如“起床健身”“看手机”“找劳工A聊天”“闲聊中”“睡觉 4 小时 12 分钟”。
+   - 调试覆盖扩展：`AIUSAGE_OFFICE_OVERRIDE` 支持 `agy=10h@gym|phone|visit` 固定醒着循环的阶段，和 `chat=on` 强制触发闲聊，便于截图。状态映射函数要有边界检查（2h、9h）。
+6. 侧栏不再用 `AgentStatusPanel` 的话，把复用拆干净：菜单继续用完整面板，窗口侧栏只用任务区组件；不要留下死代码。版本号升到 0.4.1。
+
+## 实现约束
+- 遵守 Swift 6 严格并发，不引入依赖；改动文件同步 `AIusage.xcodeproj/project.pbxproj`（如有增删）。范围只限 AIusage 仓库。
+
+## 先切块
+开工前按文末“进度上报”切块并上报。
+
+## 自验要求（贴命令和结果）
+1. `AIUSAGE_INSTALL=0 OUT_DIR=<临时目录> ./scripts/build-clt.sh` 构建成功，并保留该 `.app` 路径写进交付说明（Claude 会直接安装这个产物）。
+2. 离屏渲染整个窗口内容 PNG 两张：按 1512×982 屏幕可见区域算出的默认尺寸，一张有 3 个运行中任务、一张无任务（`AIUSAGE_DEV_TASKS_DIR` 指向临时目录）。确认：侧栏与左侧同高对齐、无退出/版本行、无 agent 行；底栏三人都带额度/Token。再渲染 3 张场景：`claude=working,codex=10h@visit,agy=30m`（劳工A 探班组长）、`claude=25m,codex=50m,agy=10m,chat=on`（三人闲聊）、`agy=10h@gym`（睡满起床健身）。再渲染一次菜单，确认菜单未变（仍有三行 agent、退出、版本）。写出 PNG 绝对路径。
+3. 证据级别 Source / Local。
+
+## 交付格式
+变更说明、改动文件列表、diff 摘要、自验命令与结果（含 PNG 与 .app 路径）、证据级别、已知问题/未做项。
+
+## 执行边界
+- 分支 `feat/task-progress` 由 Claude 管理。不要执行任何 git 写操作，只改工作区文件。
+- 不安装软件，不改系统配置，不启动/杀掉正在运行的 AIusage 进程，构建一律 `AIUSAGE_INSTALL=0`。
+
+## 高危操作约束（派发脚本自动附加，每个任务都适用）
+你有本机、集群和服务器的权限，但本任务只做开发和本地测试。下面这些操作**一律不做**；确实需要时停下，在最终回复里写明要做什么、为什么，由 Claude 决定。
+1. Git：不 commit、push、merge、rebase、reset、stash、checkout/switch 分支、删分支或 tag，不改 git 配置。只改工作区文件。
+2. 删除：不删仓库外的任何文件；仓库内只删本任务明确要删的文件；不用 `rm -rf` 删目录（本任务自己建的临时目录除外）。
+3. 远端数据库：不连 9.36、9130 或任何远端库做写操作（迁移、DDL、INSERT/UPDATE/DELETE、TRUNCATE）。本机测试库（local-db-test 起的临时容器）不受限。
+4. 集群：不执行 kubectl/helm 的 apply、create、delete、patch、edit、scale、rollout、set、label、annotate、drain、cordon，不 exec 进 Pod 改东西；只读的 get/describe/logs 可以。
+5. 服务器：不 SSH 到服务器做写操作、重启服务、改配置、装软件；只读查看可以。
+6. 本机环境：不改 `~/.kube`、`~/.ssh`、`~/.codex`、`~/.claude`（任务目录除外）、shell 配置；不全局安装或升级软件（brew、npm -g、pip 全局）；不删别人的 Docker 容器、镜像、卷，不 `docker system prune`。
+7. 对外：不建 MR/PR、不发消息、不调用会改远端状态的 API（GitLab、IM、监控平台等）。
+8. 密钥：不打印、不写进代码或日志、不提交 token、密码、私钥。
+
+## 进度上报（派发脚本自动附加，每个任务都适用）
+Edward 在菜单栏 App 里看你的实时进度，必须按下面做：
+1. 动手写代码前，先把本任务切成 5–20 块可独立完成的小块（大任务接近 20 块，小任务 5 块左右），每块一句中文短标题，然后执行一次：
+   `python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish plan "第1块标题" "第2块标题" ...`
+2. 开始某块时（可选）：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish start <序号>`；完成某块后立刻：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish done <序号>`（序号从 1 开始）。
+3. 返修时如果已有切块，继续沿用；返修内容需要新增工作就重新 `plan`，已完成的块也写进去后再逐个 `done`。
+4. 只用这个脚本改 progress.json，不手写。脚本失败不影响开发，但要在最终回复里说明。
+
+---
+
+# 返修 1：侧栏顶部改为各 agent 累计 Token 总数
+
+Edward 在已安装的 0.4.0 上标了两块红框，在本任务基础上追加：
+
+1. 侧栏底部“退出 + 版本号”一行删除（本任务已有要求，确认做到）。
+2. 侧栏顶部原来的三行 agent（宠物 + 额度 + 状态胶囊）删除，**换成一个“累计 Token”区块**：三行，组长（Claude）/ 劳工A（Codex）/ 劳工B（AGY）各一行，显示该 agent **全部模型合计**的累计 Token 总数（不分模型，不分时间段），格式与现有紧凑数字一致（如 `1.23B`、`845.2M`），用等宽数字，名称颜色用各自 accent。下面才是“任务”列表。侧栏整体仍与左侧同高。
+   - **口径统一**：总数 = 输入 + 输出 + 缓存读 + 缓存写（+ 推理/思考 token，若数据源单列）。在交付说明里写清三家各自的取数来源和口径。
+   - **Claude**：用现有 `ClaudeUsageSnapshot` 的“累计”全模型合计（与原详情页“累计”一致）。
+   - **Codex**：优先用现有 `lifetimeTokenCount`（app-server 账号累计）；没有时显示“—”。
+   - **AGY**：目前没有 Token 数据。去本机 `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/` 下的 transcript（`transcript_full.jsonl` 等）找每轮的 usage 字段（已知至少有 `output_tokens`；`agy --print ... --output-format json` 的结果里有 `input_tokens/output_tokens/thinking_tokens/cache_read_tokens/total_tokens`，看 transcript 里是否也有同类字段），按会话去重累加。参考 `AIusage/Claude/ClaudeUsageScanner.swift` 的做法：后台扫描、按文件大小+修改时间缓存、只重读有变化的文件，不阻塞主线程。如果本机数据只能拿到部分字段（例如只有输出），如实显示并在数字旁加小号灰字说明口径（如“仅输出”），交付说明里写明。
+   - 刷新：窗口可见时随现有刷新节奏更新即可（Claude/AGY 扫描都在后台）。
+3. 菜单栏弹出菜单保持原样（三行 agent、任务区、退出、版本都在）。
+4. 版本号 0.4.1 不变。
+
+## 自验补充
+- 用真实本机数据算出三家累计 Token 并贴出数字和计算口径；AGY 的扫描器写一个独立小检查程序对 1–2 个真实 transcript 手算核对。
+- 重新渲染窗口 PNG（有任务 / 无任务两张）和菜单 PNG，确认侧栏顶部是累计 Token 区块、无 agent 行、无退出/版本行，菜单未变。写出 PNG 和 `.app` 绝对路径。
+
+## 高危操作约束（派发脚本自动附加，每个任务都适用）
+你有本机、集群和服务器的权限，但本任务只做开发和本地测试。下面这些操作**一律不做**；确实需要时停下，在最终回复里写明要做什么、为什么，由 Claude 决定。
+1. Git：不 commit、push、merge、rebase、reset、stash、checkout/switch 分支、删分支或 tag，不改 git 配置。只改工作区文件。
+2. 删除：不删仓库外的任何文件；仓库内只删本任务明确要删的文件；不用 `rm -rf` 删目录（本任务自己建的临时目录除外）。
+3. 远端数据库：不连 9.36、9130 或任何远端库做写操作（迁移、DDL、INSERT/UPDATE/DELETE、TRUNCATE）。本机测试库（local-db-test 起的临时容器）不受限。
+4. 集群：不执行 kubectl/helm 的 apply、create、delete、patch、edit、scale、rollout、set、label、annotate、drain、cordon，不 exec 进 Pod 改东西；只读的 get/describe/logs 可以。
+5. 服务器：不 SSH 到服务器做写操作、重启服务、改配置、装软件；只读查看可以。
+6. 本机环境：不改 `~/.kube`、`~/.ssh`、`~/.codex`、`~/.claude`（任务目录除外）、shell 配置；不全局安装或升级软件（brew、npm -g、pip 全局）；不删别人的 Docker 容器、镜像、卷，不 `docker system prune`。
+7. 对外：不建 MR/PR、不发消息、不调用会改远端状态的 API（GitLab、IM、监控平台等）。
+8. 密钥：不打印、不写进代码或日志、不提交 token、密码、私钥。
+
+## 进度上报（派发脚本自动附加，每个任务都适用）
+Edward 在菜单栏 App 里看你的实时进度，必须按下面做：
+1. 动手写代码前，先把本任务切成 5–20 块可独立完成的小块（大任务接近 20 块，小任务 5 块左右），每块一句中文短标题，然后执行一次：
+   `python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish plan "第1块标题" "第2块标题" ...`
+2. 开始某块时（可选）：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish start <序号>`；完成某块后立刻：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish done <序号>`（序号从 1 开始）。
+3. 返修时如果已有切块，继续沿用；返修内容需要新增工作就重新 `plan`，已完成的块也写进去后再逐个 `done`。
+4. 只用这个脚本改 progress.json，不手写。脚本失败不影响开发，但要在最终回复里说明。
+
+---
+
+# 返修 2：窗口实际打开尺寸被压成最小值
+
+## 问题（Claude 实测，已安装 0.4.1）
+Edward 反馈“界面太小，快看不清”。用 System Events 读真实窗口：`760, 397`，正好是 `MeterWindowMetrics.minimumContentSize` 的宽度。Edward 的主屏是 1512×982pt（MacBook），按你的公式默认宽应为约 1209pt。
+
+推断根因：`MenuBarController.ensureMeterWindow` 用 `initialSize` 创建窗口后，又执行了 `window.contentViewController = hosting`；赋值 contentViewController 时 AppKit 会把窗口内容尺寸改成 hosting view 自身的尺寸（`sizingOptions = []` 时，这个尺寸约等于 SwiftUI 的最小尺寸），把初始尺寸覆盖掉了。你上次的离屏渲染直接调用 layout 函数，所以没测到这一步。请先在真实 NSWindow 上复现并确认根因，再修复。
+
+## 要求
+1. 修复：窗口首次打开时的内容尺寸必须等于 `initialContentSize` 的计算结果（例如在设置 contentViewController 之后再 `setContentSize(initialSize)`，或者先给 hosting view 设好 frame；用哪种方式由你决定）。之后每次打开都保持用户上次拖拽后的尺寸，不再缩回去。
+2. 默认尺寸再大一些：宽度改为可见区域的 **90%**，高度上限改为可见区域的 **90%**；场景放大后像素仍然清晰。
+3. 侧栏任务标题在默认宽度下不要被截成“任务 91: ...”这种几乎没内容的样子：侧栏宽度随窗口变大可以适当加宽（上限 480pt）；标题仍放不下时允许显示两行。
+4. 底栏文字和场景内的名牌、气泡在默认尺寸下要清楚可读：状态栏字号随窗口缩放，或者至少不小于 13pt。
+
+## 自验补充
+- 写一个独立的小程序，创建**真实的 NSWindow**，走 `MenuBarController` 同样的创建路径（或者把创建逻辑抽成可测试的函数），模拟 1512×982 和 1920×1080 两种可见区域，打印窗口最终的 `contentRect` 大小，证明窗口不再缩到最小尺寸。贴出输出。
+- 渲染 1512×982 下的默认窗口 PNG，确认文字清晰可读，写出路径和 `.app` 路径。
+
+## 高危操作约束（派发脚本自动附加，每个任务都适用）
+你有本机、集群和服务器的权限，但本任务只做开发和本地测试。下面这些操作**一律不做**；确实需要时停下，在最终回复里写明要做什么、为什么，由 Claude 决定。
+1. Git：不 commit、push、merge、rebase、reset、stash、checkout/switch 分支、删分支或 tag，不改 git 配置。只改工作区文件。
+2. 删除：不删仓库外的任何文件；仓库内只删本任务明确要删的文件；不用 `rm -rf` 删目录（本任务自己建的临时目录除外）。
+3. 远端数据库：不连 9.36、9130 或任何远端库做写操作（迁移、DDL、INSERT/UPDATE/DELETE、TRUNCATE）。本机测试库（local-db-test 起的临时容器）不受限。
+4. 集群：不执行 kubectl/helm 的 apply、create、delete、patch、edit、scale、rollout、set、label、annotate、drain、cordon，不 exec 进 Pod 改东西；只读的 get/describe/logs 可以。
+5. 服务器：不 SSH 到服务器做写操作、重启服务、改配置、装软件；只读查看可以。
+6. 本机环境：不改 `~/.kube`、`~/.ssh`、`~/.codex`、`~/.claude`（任务目录除外）、shell 配置；不全局安装或升级软件（brew、npm -g、pip 全局）；不删别人的 Docker 容器、镜像、卷，不 `docker system prune`。
+7. 对外：不建 MR/PR、不发消息、不调用会改远端状态的 API（GitLab、IM、监控平台等）。
+8. 密钥：不打印、不写进代码或日志、不提交 token、密码、私钥。
+
+## 进度上报（派发脚本自动附加，每个任务都适用）
+Edward 在菜单栏 App 里看你的实时进度，必须按下面做：
+1. 动手写代码前，先把本任务切成 5–20 块可独立完成的小块（大任务接近 20 块，小任务 5 块左右），每块一句中文短标题，然后执行一次：
+   `python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish plan "第1块标题" "第2块标题" ...`
+2. 开始某块时（可选）：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish start <序号>`；完成某块后立刻：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish done <序号>`（序号从 1 开始）。
+3. 返修时如果已有切块，继续沿用；返修内容需要新增工作就重新 `plan`，已完成的块也写进去后再逐个 `done`。
+4. 只用这个脚本改 progress.json，不手写。脚本失败不影响开发，但要在最终回复里说明。
+
+---
+
+# 返修 3：额度和重置时间移到右上角“累计 Token”行
+
+Edward 在已安装版本上画了箭头：把底部状态栏里每个人的“剩余额度 · 重置日期”挪到右上角“累计 Token”区块对应角色那一行后面。
+
+## 要求
+1. 右上角“累计 Token”每行改为：左边角色名（如 `劳工B（AGY）`），名字后面紧跟一行小号灰字显示该角色的 glance 信息，右边仍是累计 Token 大数字。
+   - 劳工A / 劳工B：`剩余 89% · 12月8日重置`（来自 `appState.quotaGlance(for:)`，加载中/失败显示 glance 的文案）。
+   - 组长（Claude）：显示 `今日 99.6M`。
+   - AGY 的“缺缓存写/思考”口径说明保留，但别和额度挤在一起，放不下时放到数字下方或用更短的写法（如“不含缓存写”），不能截断额度文字。
+   - 名字+额度可以排成两行（名字一行、额度一行），保证侧栏默认宽度下完整显示。
+2. 底部状态栏去掉额度/今日 Token，只保留每人的状态文字（如 `劳工B：睡觉 3 小时 16 分钟`），一行排下，不再换两行。
+3. 菜单栏弹出菜单不变。版本号不变。
+
+## 自验
+- 构建产物 `.app` 路径；用真实本机数据渲染默认窗口 PNG（1512×982 可见区域），确认右上角三行都显示额度/今日 Token、底栏只有状态；写出 PNG 路径。
+- 记得用 `progress.py` 重新 `plan` 并逐块上报。
+
+## 高危操作约束（派发脚本自动附加，每个任务都适用）
+你有本机、集群和服务器的权限，但本任务只做开发和本地测试。下面这些操作**一律不做**；确实需要时停下，在最终回复里写明要做什么、为什么，由 Claude 决定。
+1. Git：不 commit、push、merge、rebase、reset、stash、checkout/switch 分支、删分支或 tag，不改 git 配置。只改工作区文件。
+2. 删除：不删仓库外的任何文件；仓库内只删本任务明确要删的文件；不用 `rm -rf` 删目录（本任务自己建的临时目录除外）。
+3. 远端数据库：不连 9.36、9130 或任何远端库做写操作（迁移、DDL、INSERT/UPDATE/DELETE、TRUNCATE）。本机测试库（local-db-test 起的临时容器）不受限。
+4. 集群：不执行 kubectl/helm 的 apply、create、delete、patch、edit、scale、rollout、set、label、annotate、drain、cordon，不 exec 进 Pod 改东西；只读的 get/describe/logs 可以。
+5. 服务器：不 SSH 到服务器做写操作、重启服务、改配置、装软件；只读查看可以。
+6. 本机环境：不改 `~/.kube`、`~/.ssh`、`~/.codex`、`~/.claude`（任务目录除外）、shell 配置；不全局安装或升级软件（brew、npm -g、pip 全局）；不删别人的 Docker 容器、镜像、卷，不 `docker system prune`。
+7. 对外：不建 MR/PR、不发消息、不调用会改远端状态的 API（GitLab、IM、监控平台等）。
+8. 密钥：不打印、不写进代码或日志、不提交 token、密码、私钥。
+
+## 进度上报（派发脚本自动附加，每个任务都适用）
+Edward 在菜单栏 App 里看你的实时进度，必须按下面做：
+1. 动手写代码前，先把本任务切成 5–20 块可独立完成的小块（大任务接近 20 块，小任务 5 块左右），每块一句中文短标题，然后执行一次：
+   `python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish plan "第1块标题" "第2块标题" ...`
+2. 开始某块时（可选）：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish start <序号>`；完成某块后立刻：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish done <序号>`（序号从 1 开始）。
+3. 返修时如果已有切块，继续沿用；返修内容需要新增工作就重新 `plan`，已完成的块也写进去后再逐个 `done`。
+4. 只用这个脚本改 progress.json，不手写。脚本失败不影响开发，但要在最终回复里说明。
