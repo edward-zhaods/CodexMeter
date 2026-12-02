@@ -1,24 +1,25 @@
 # AIusage
 
-AIusage 是一个 macOS 菜单栏应用，用来看 Codex、Claude Code 和 Cursor 的额度和 Token 用量。
+AIusage 是一个 macOS 菜单栏应用，用来看 Claude Code、Codex 和 Agy 的用量与开发任务进度。
 
 ## 功能
 
 - Codex：读取 app-server 的实时额度、重置倒计时和账号累计 Token
 - Claude Code：读取本机 `~/.claude/projects` 的会话记录，按模型统计今日 / 7 天 / 30 天 / 累计 Token，并显示每日活动热力图
-- Cursor：读取本机已登录的 Cursor 账号，显示当前周期剩余额度、Auto / API 占用，以及按模型汇总的 Token 用量
+- Agy：通过本机 agy CLI 读取模型额度和重置时间
+- 任务进度：菜单读取 `~/.claude/dev-tasks/*/*/progress.json`，显示 Codex（开发 A）和 Agy（开发 B）的任务进度
 - 支持详细条和圆形磨砂悬浮窗
 - Codex 低额度通知、断线重连和本地缓存
 - 根据剩余额度自动切换绿、黄、红状态色
 
-Claude 的会话文件按大小和修改时间缓存，刷新只重读有变化的会话。Cursor 的用量记录会缓存在本机，之后只补拉新记录。
+Claude 的会话文件按大小和修改时间缓存，刷新只重读有变化的会话。
 
 ## 运行要求
 
 - macOS 14 或更高版本
 - Codex 页签：已安装 ChatGPT 桌面端或 Codex CLI，且 Codex 已登录
 - Claude 页签：本机有 Claude Code 会话目录 `~/.claude/projects`
-- Cursor 页签：已安装并登录 Cursor
+- Agy 页签：已安装 agy CLI（1.1.11 或更高版本）并已登录
 
 Codex 可执行文件按这个顺序查找：
 
@@ -52,7 +53,7 @@ build/DerivedData/Build/Products/Release/AIusage.app
 ./scripts/build-clt.sh
 ```
 
-输出在 `build/clt/AIusage.app`。图标资源需要 actool，没有 Xcode 时脚本会复用之前构建产物里的 `Assets.car`。
+输出在 `build/clt/AIusage.app`。仅构建时可运行 `AIUSAGE_INSTALL=0 ./scripts/build-clt.sh`，跳过复制到 `~/Applications`。图标资源需要 actool，没有 Xcode 时脚本会复用之前构建产物里的 `Assets.car`。
 
 ## 生成 DMG
 

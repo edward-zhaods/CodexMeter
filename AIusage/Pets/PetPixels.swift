@@ -891,7 +891,7 @@ enum PetPixels {
     }
 
     static func statusBarImage(moods: [PetKind: PetMood], frame: Int) -> NSImage {
-        let pets = PetKind.allCases
+        let pets = PetKind.active
         let sprites = pets.map { kind in
             let mood = moods[kind] ?? .idle
             let pose: PetPose = mood == .working ? .working : .idle

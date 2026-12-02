@@ -7,6 +7,7 @@ extension Notification.Name {
 
 struct PetsMenuView: View {
     @ObservedObject var appState: AppState
+    let taskProgress: TaskProgressStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -19,20 +20,25 @@ struct PetsMenuView: View {
     }
 
     private func menu(frame: Int) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            ForEach(PetKind.allCases) { kind in
-                Button {
-                    NotificationCenter.default.post(name: .petsMenuSelect, object: kind.rawValue)
-                } label: {
-                    row(kind, frame: frame)
+        Grid(alignment: .leading, verticalSpacing: 2) {
+            ForEach(PetKind.active) { kind in
+                GridRow {
+                    Button {
+                        NotificationCenter.default.post(name: .petsMenuSelect, object: kind.rawValue)
+                    } label: {
+                        row(kind, frame: frame)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
 
-            Rectangle()
-                .fill(Color.white.opacity(0.12))
-                .frame(height: 1)
-                .padding(.vertical, 8)
+            if !taskProgress.tasks.isEmpty {
+                menuDivider
+                TaskProgressSection(tasks: taskProgress.tasks)
+                    .gridCellUnsizedAxes(.horizontal)
+            }
+
+            menuDivider
 
             HStack {
                 Button {
@@ -47,7 +53,7 @@ struct PetsMenuView: View {
 
                 Spacer(minLength: 16)
 
-                Text(appVersion)
+                Text(Self.appVersion)
                     .font(.system(size: 11, weight: .medium, design: .rounded))
                     .foregroundStyle(PetPalette.muted)
 
@@ -69,8 +75,16 @@ struct PetsMenuView: View {
         .preferredColorScheme(.dark)
     }
 
-    private var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.7"
+    private var menuDivider: some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.12))
+            .frame(height: 1)
+            .padding(.vertical, 8)
+            .gridCellUnsizedAxes(.horizontal)
+    }
+
+    static var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.3.0"
     }
 
     private func row(_ kind: PetKind, frame: Int) -> some View {

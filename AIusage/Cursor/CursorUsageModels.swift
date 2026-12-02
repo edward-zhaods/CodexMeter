@@ -77,6 +77,7 @@ struct CursorUsageSnapshot: Equatable, Sendable {
             byModel[event.model, default: ClaudeTokenCounters()].add(counters(for: event))
         }
         return byModel
+            .filter { $0.value.total > 0 }
             .map { modelID, counters in
                 ClaudeModelUsage(
                     modelID: modelID,

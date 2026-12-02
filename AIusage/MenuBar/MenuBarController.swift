@@ -3,10 +3,11 @@ import Combine
 import SwiftUI
 
 @MainActor
-final class MenuBarController: NSObject {
+final class MenuBarController: NSObject, NSPopoverDelegate {
     private let appState: AppState
     private let statusItem: NSStatusItem
     private let popover = NSPopover()
+    private let taskProgress = TaskProgressStore()
     private var meterWindow: NSWindow?
     private let meterSizer = MeterPanelSizer()
     private var meterContentHeight: CGFloat = 0
@@ -40,9 +41,10 @@ final class MenuBarController: NSObject {
     private func configurePopover() {
         popover.behavior = .transient
         popover.animates = true
+        popover.delegate = self
         popover.appearance = NSAppearance(named: .darkAqua)
         popover.contentSize = NSSize(width: 360, height: 320)
-        let host = NSHostingController(rootView: PetsMenuView(appState: appState))
+        let host = NSHostingController(rootView: PetsMenuView(appState: appState, taskProgress: taskProgress))
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
         NotificationCenter.default.addObserver(
@@ -53,11 +55,18 @@ final class MenuBarController: NSObject {
         )
     }
 
+    func popoverWillShow(_ notification: Notification) {
+        taskProgress.start()
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        taskProgress.stop()
+    }
+
     @objc private func handlePetSelect(_ notification: Notification) {
-        guard let rawValue = notification.object as? String, let kind = PetKind(rawValue: rawValue) else { return }
-        if let provider = kind.meterProvider {
-            appState.selectedProvider = provider
-        }
+        guard let rawValue = notification.object as? String,
+              let kind = PetKind.active.first(where: { $0.rawValue == rawValue }) else { return }
+        appState.selectedProvider = kind.meterProvider
         appState.refreshIfNeededForPopover()
         popover.performClose(nil)
         showMeterWindow()
@@ -105,8 +114,7 @@ final class MenuBarController: NSObject {
         button.image = PetPixels.statusBarImage(moods: appState.petMoods, frame: petFrame)
         button.imagePosition = .imageOnly
         button.title = ""
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.7"
-        button.toolTip = "AIusage \(version) · \(appState.petStatusSummary())"
+        button.toolTip = "AIusage \(PetsMenuView.appVersion) · \(appState.petStatusSummary())"
     }
 
     func showFloatingStatus() {

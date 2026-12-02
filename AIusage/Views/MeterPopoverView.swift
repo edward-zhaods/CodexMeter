@@ -821,17 +821,12 @@ struct MeterPopoverView: View {
 
     private var providerSwitch: some View {
         HStack(spacing: 8) {
-            ForEach(MeterProvider.allCases) { provider in
+            ForEach(PetKind.active.map(\.meterProvider)) { provider in
                 Button {
                     appState.selectedProvider = provider
                     if provider == .claude {
                         Task {
                             await appState.refreshClaudeUsage()
-                        }
-                    }
-                    if provider == .cursor {
-                        Task {
-                            await appState.refreshCursorUsage()
                         }
                     }
                     if provider == .agy {

@@ -1,14 +1,16 @@
 import SwiftUI
 
-enum PetKind: String, CaseIterable, Identifiable, Sendable {
+enum PetKind: String, Identifiable, Sendable {
     case codex
     case cursor
     case gemini
     case claude
 
+    static let active: [Self] = [.claude, .codex, .gemini]
+
     var id: String { rawValue }
 
-    var meterProvider: MeterProvider? {
+    var meterProvider: MeterProvider {
         switch self {
         case .codex:
             return .codex
@@ -50,26 +52,26 @@ enum PetKind: String, CaseIterable, Identifiable, Sendable {
     func menuTitle(vacation: Bool) -> String {
         switch self {
         case .codex:
-            return "Codex (架构师)"
+            return "Codex (开发 A)"
         case .cursor:
-            return "Cursor (开发 A)"
+            return "Cursor"
         case .gemini:
             return "Agy (开发 B)"
         case .claude:
-            return vacation ? "Claude (休假中)" : "Claude"
+            return vacation ? "Claude (休假中)" : "Claude (架构师)"
         }
     }
 
     func subtitle(vacation: Bool) -> String {
         switch self {
         case .codex:
-            return "系统设计 · 架构规划 · 代码策略"
+            return "功能开发"
         case .cursor:
             return "功能实现 · 快速迭代 · 动手构建"
         case .gemini:
-            return "额度同步 · 模型配额 · 本机 agy"
+            return "功能开发"
         case .claude:
-            return vacation ? "度假模式 · 放松充电 · 随时回归" : "长任务 · 深度处理 · 随时开工"
+            return vacation ? "度假模式 · 放松充电 · 随时回归" : "架构设计 · 产品设计 · 测试验收 · 任务派发"
         }
     }
 }

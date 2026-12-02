@@ -4,6 +4,7 @@
 #   ./scripts/build-clt.sh
 #   CONFIGURATION=debug ./scripts/build-clt.sh
 #   OUT_DIR=/tmp/aiusage ./scripts/build-clt.sh
+#   AIUSAGE_INSTALL=0 ./scripts/build-clt.sh
 #
 # The asset catalog needs actool, which ships with Xcode only. Without Xcode the
 # script reuses the Assets.car / AppIcon.icns compiled by an earlier Xcode build.
@@ -82,9 +83,11 @@ fi
 
 codesign --force --deep --sign - --options runtime "$APP"
 
-INSTALL_DIR="${HOME}/Applications"
-mkdir -p "$INSTALL_DIR"
-rm -rf "$INSTALL_DIR/AIusage.app"
-cp -R "$APP" "$INSTALL_DIR/AIusage.app"
 echo "Built $APP (version $VERSION, $CONFIGURATION, $ARCH)"
-echo "Open next time: $INSTALL_DIR/AIusage.app"
+if [[ "${AIUSAGE_INSTALL:-1}" != 0 ]]; then
+  INSTALL_DIR="${HOME}/Applications"
+  mkdir -p "$INSTALL_DIR"
+  rm -rf "$INSTALL_DIR/AIusage.app"
+  cp -R "$APP" "$INSTALL_DIR/AIusage.app"
+  echo "Open next time: $INSTALL_DIR/AIusage.app"
+fi

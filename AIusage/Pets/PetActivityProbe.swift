@@ -2,11 +2,9 @@ import Foundation
 
 struct PetActivitySnapshot: Sendable, Equatable {
     var codexLatest: Date?
-    var cursorLatest: Date?
     var geminiLatest: Date?
     var claudeLatest: Date?
     var codexPresent = false
-    var cursorPresent = false
     var geminiPresent = false
     var claudePresent = false
 
@@ -15,7 +13,7 @@ struct PetActivitySnapshot: Sendable, Equatable {
         case .codex:
             return codexLatest
         case .cursor:
-            return cursorLatest
+            return nil
         case .gemini:
             return geminiLatest
         case .claude:
@@ -28,7 +26,7 @@ struct PetActivitySnapshot: Sendable, Equatable {
         case .codex:
             return codexPresent
         case .cursor:
-            return cursorPresent
+            return false
         case .gemini:
             return geminiPresent
         case .claude:
@@ -56,12 +54,6 @@ enum PetActivityProbe {
                 home.appendingPathComponent(".codex/archived_sessions")
             ]
         )
-        let cursor = newestFile(
-            in: [
-                home.appendingPathComponent(".cursor/projects"),
-                home.appendingPathComponent(".cursor/ai-tracking")
-            ]
-        )
         // Quota reads rewrite logs under ~/.gemini. Only a real conversation
         // transcript means Agy is working. Those files sit in a hidden folder.
         let gemini = newestFile(
@@ -78,11 +70,9 @@ enum PetActivityProbe {
         )
         return PetActivitySnapshot(
             codexLatest: codex.latest,
-            cursorLatest: cursor.latest,
             geminiLatest: gemini.latest,
             claudeLatest: claude.latest,
             codexPresent: codex.present,
-            cursorPresent: cursor.present,
             geminiPresent: gemini.present,
             claudePresent: claude.present
         )

@@ -89,7 +89,7 @@ final class AppState: ObservableObject {
         }
     }
     @Published private(set) var petMoods: [PetKind: PetMood] = Dictionary(
-        uniqueKeysWithValues: PetKind.allCases.map { ($0, .idle) }
+        uniqueKeysWithValues: PetKind.active.map { ($0, .idle) }
     )
 
     private let notificationService = NotificationService()
@@ -102,8 +102,7 @@ final class AppState: ObservableObject {
     private let claudeScanner = ClaudeUsageScanner()
     private var claudeRefreshTask: Task<Void, Never>?
     private var claudeScanInFlight = false
-    private let cursorClient = CursorUsageClient()
-    private var cursorRefreshTask: Task<Void, Never>?
+    private lazy var cursorClient = CursorUsageClient()
     private var cursorSyncInFlight = false
     private var agyRefreshTask: Task<Void, Never>?
     private var agySyncInFlight = false
@@ -117,9 +116,10 @@ final class AppState: ObservableObject {
         floatingDisplayStyle = FloatingDisplayStyle(
             rawValue: UserDefaults.standard.string(forKey: DefaultsKeys.floatingDisplayStyle) ?? ""
         ) ?? .detailed
-        selectedProvider = MeterProvider(
+        let savedProvider = MeterProvider(
             rawValue: UserDefaults.standard.string(forKey: DefaultsKeys.selectedProvider) ?? ""
-        ) ?? .codex
+        )
+        selectedProvider = PetKind.active.first { $0.meterProvider == savedProvider }?.meterProvider ?? .codex
         if let cachedTokenCount = UserDefaults.standard.object(
             forKey: DefaultsKeys.lifetimeTokenCount
         ) as? NSNumber {
@@ -261,7 +261,6 @@ final class AppState: ObservableObject {
         await notificationService.requestAuthorizationIfNeeded()
         startCountdownTicker()
         startClaudeRefreshLoop()
-        startCursorRefreshLoop()
         startAgyRefreshLoop()
         startPetRefreshLoop()
         await connectAndRefresh()
@@ -272,7 +271,6 @@ final class AppState: ObservableObject {
         refreshTask?.cancel()
         countdownTask?.cancel()
         claudeRefreshTask?.cancel()
-        cursorRefreshTask?.cancel()
         agyRefreshTask?.cancel()
         petRefreshTask?.cancel()
         Task {
@@ -283,7 +281,6 @@ final class AppState: ObservableObject {
     func refreshIfNeededForPopover() {
         Task {
             await refreshClaudeUsage()
-            await refreshCursorUsage()
             await refreshAgyUsage()
         }
         guard shouldRefreshForPopover else { return }
@@ -557,7 +554,7 @@ final class AppState: ObservableObject {
     }
 
     func petStatusSummary() -> String {
-        PetKind.allCases.map { kind in
+        PetKind.active.map { kind in
             let mood = petMoods[kind]?.title ?? "闲着"
             return "\(kind.menuTitle(vacation: false)) \(mood)"
         }
@@ -575,16 +572,9 @@ final class AppState: ObservableObject {
     }
 
     private func refreshPetMoods() async {
-        var snapshot = await Task.detached(priority: .utility) {
+        petActivity = await Task.detached(priority: .utility) {
             PetActivityProbe.capture()
         }.value
-        if let latestEvent = cursorUsage?.events.map(\.timestamp).max() {
-            if snapshot.cursorLatest.map({ latestEvent > $0 }) ?? true {
-                snapshot.cursorLatest = latestEvent
-            }
-            snapshot.cursorPresent = true
-        }
-        petActivity = snapshot
         didProbePets = true
         applyPetMoods()
     }
@@ -592,7 +582,7 @@ final class AppState: ObservableObject {
     private func applyPetMoods() {
         let now = Date()
         var next: [PetKind: PetMood] = [:]
-        for kind in PetKind.allCases {
+        for kind in PetKind.active {
             next[kind] = PetMood.resolve(
                 kind: kind,
                 latest: petActivity.latest(for: kind),
@@ -690,17 +680,6 @@ final class AppState: ObservableObject {
             return "无额度"
         case .idle, .syncing:
             return "同步中"
-        }
-    }
-
-    private func startCursorRefreshLoop() {
-        cursorRefreshTask?.cancel()
-        cursorRefreshTask = Task { [weak self] in
-            await self?.refreshCursorUsage(force: true)
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(300))
-                await self?.refreshCursorUsage(force: true)
-            }
         }
     }
 
