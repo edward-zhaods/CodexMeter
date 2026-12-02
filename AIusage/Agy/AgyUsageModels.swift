@@ -25,10 +25,10 @@ struct AgyUsageSnapshot: Codable, Equatable, Sendable {
     }
 
     var headlineGroupTitle: String {
-        guard let headline else { return "Agy" }
+        guard let headline else { return "AGY" }
         return groups.first { group in
             group.buckets.contains { $0.id == headline.id }
-        }?.title ?? "Agy"
+        }?.title ?? "AGY"
     }
 }
 

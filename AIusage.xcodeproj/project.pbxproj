@@ -31,11 +31,20 @@
 		0A0000182C56A00000000018 /* PetsMenuView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0001182C56A00000000018 /* PetsMenuView.swift */; };
 		0A0000192C56A00000000019 /* AgyUsageModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0001192C56A00000000019 /* AgyUsageModels.swift */; };
 		0A00001A2C56A0000000001A /* AgyUsageClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A00011A2C56A0000000001A /* AgyUsageClient.swift */; };
+		0A0000292C56A00000000029 /* AgyTokenScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0001292C56A00000000029 /* AgyTokenScanner.swift */; };
 		0A00001B2C56A0000000001B /* AgyUsageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A00011B2C56A0000000001B /* AgyUsageView.swift */; };
 		0A00001C2C56A0000000001C /* TaskProgressModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A00011C2C56A0000000001C /* TaskProgressModels.swift */; };
 		0A00001D2C56A0000000001D /* TaskProgressScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A00011D2C56A0000000001D /* TaskProgressScanner.swift */; };
 		0A00001E2C56A0000000001E /* TaskProgressSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A00011E2C56A0000000001E /* TaskProgressSection.swift */; };
 		0A00000D2C56A0000000000D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0A00010E2C56A0000000000E /* Assets.xcassets */; };
+		0A0000212C56A00000000021 /* CompanyOfficeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0001212C56A00000000021 /* CompanyOfficeView.swift */; };
+		0A0000222C56A00000000022 /* OfficeActors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0001222C56A00000000022 /* OfficeActors.swift */; };
+		0A0000232C56A00000000023 /* OfficeFloor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0001232C56A00000000023 /* OfficeFloor.swift */; };
+		0A0000242C56A00000000024 /* OfficeFloorArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0001242C56A00000000024 /* OfficeFloorArt.swift */; };
+		0A0000252C56A00000000025 /* OfficeState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0001252C56A00000000025 /* OfficeState.swift */; };
+		0A0000262C56A00000000026 /* OfficeWalk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0001262C56A00000000026 /* OfficeWalk.swift */; };
+		0A0000272C56A00000000027 /* OfficeEdwardRoutine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0001272C56A00000000027 /* OfficeEdwardRoutine.swift */; };
+		0A0000282C56A00000000028 /* OfficePeopleArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0001282C56A00000000028 /* OfficePeopleArt.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -64,12 +73,21 @@
 		0A0001182C56A00000000018 /* PetsMenuView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PetsMenuView.swift; sourceTree = "<group>"; };
 		0A0001192C56A00000000019 /* AgyUsageModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgyUsageModels.swift; sourceTree = "<group>"; };
 		0A00011A2C56A0000000001A /* AgyUsageClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgyUsageClient.swift; sourceTree = "<group>"; };
+		0A0001292C56A00000000029 /* AgyTokenScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgyTokenScanner.swift; sourceTree = "<group>"; };
 		0A00011B2C56A0000000001B /* AgyUsageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgyUsageView.swift; sourceTree = "<group>"; };
 		0A00011C2C56A0000000001C /* TaskProgressModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskProgressModels.swift; sourceTree = "<group>"; };
 		0A00011D2C56A0000000001D /* TaskProgressScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskProgressScanner.swift; sourceTree = "<group>"; };
 		0A00011E2C56A0000000001E /* TaskProgressSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskProgressSection.swift; sourceTree = "<group>"; };
 		0A00010D2C56A0000000000D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		0A00010E2C56A0000000000E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		0A0001212C56A00000000021 /* CompanyOfficeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanyOfficeView.swift; sourceTree = "<group>"; };
+		0A0001222C56A00000000022 /* OfficeActors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficeActors.swift; sourceTree = "<group>"; };
+		0A0001232C56A00000000023 /* OfficeFloor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficeFloor.swift; sourceTree = "<group>"; };
+		0A0001242C56A00000000024 /* OfficeFloorArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficeFloorArt.swift; sourceTree = "<group>"; };
+		0A0001252C56A00000000025 /* OfficeState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficeState.swift; sourceTree = "<group>"; };
+		0A0001262C56A00000000026 /* OfficeWalk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficeWalk.swift; sourceTree = "<group>"; };
+		0A0001272C56A00000000027 /* OfficeEdwardRoutine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficeEdwardRoutine.swift; sourceTree = "<group>"; };
+		0A0001282C56A00000000028 /* OfficePeopleArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficePeopleArt.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -103,6 +121,7 @@
 				0A0000782C56A00000000078 /* Agy */,
 				0A0000772C56A00000000077 /* Pets */,
 				0A0000792C56A00000000079 /* Tasks */,
+				0A00007A2C56A0000000007A /* Office */,
 				0A0000742C56A00000000074 /* System */,
 				0A00010E2C56A0000000000E /* Assets.xcassets */,
 				0A00010D2C56A0000000000D /* Info.plist */,
@@ -191,6 +210,7 @@
 			children = (
 				0A0001192C56A00000000019 /* AgyUsageModels.swift */,
 				0A00011A2C56A0000000001A /* AgyUsageClient.swift */,
+				0A0001292C56A00000000029 /* AgyTokenScanner.swift */,
 			);
 			path = Agy;
 			sourceTree = "<group>";
@@ -214,6 +234,21 @@
 				0A00011E2C56A0000000001E /* TaskProgressSection.swift */,
 			);
 			path = Tasks;
+			sourceTree = "<group>";
+		};
+		0A00007A2C56A0000000007A /* Office */ = {
+			isa = PBXGroup;
+			children = (
+				0A0001212C56A00000000021 /* CompanyOfficeView.swift */,
+				0A0001222C56A00000000022 /* OfficeActors.swift */,
+				0A0001232C56A00000000023 /* OfficeFloor.swift */,
+				0A0001242C56A00000000024 /* OfficeFloorArt.swift */,
+				0A0001252C56A00000000025 /* OfficeState.swift */,
+				0A0001262C56A00000000026 /* OfficeWalk.swift */,
+				0A0001272C56A00000000027 /* OfficeEdwardRoutine.swift */,
+				0A0001282C56A00000000028 /* OfficePeopleArt.swift */,
+			);
+			path = Office;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -309,10 +344,19 @@
 				0A0000182C56A00000000018 /* PetsMenuView.swift in Sources */,
 				0A0000192C56A00000000019 /* AgyUsageModels.swift in Sources */,
 				0A00001A2C56A0000000001A /* AgyUsageClient.swift in Sources */,
+				0A0000292C56A00000000029 /* AgyTokenScanner.swift in Sources */,
 				0A00001B2C56A0000000001B /* AgyUsageView.swift in Sources */,
 				0A00001C2C56A0000000001C /* TaskProgressModels.swift in Sources */,
 				0A00001D2C56A0000000001D /* TaskProgressScanner.swift in Sources */,
 				0A00001E2C56A0000000001E /* TaskProgressSection.swift in Sources */,
+				0A0000212C56A00000000021 /* CompanyOfficeView.swift in Sources */,
+				0A0000222C56A00000000022 /* OfficeActors.swift in Sources */,
+				0A0000232C56A00000000023 /* OfficeFloor.swift in Sources */,
+				0A0000242C56A00000000024 /* OfficeFloorArt.swift in Sources */,
+				0A0000252C56A00000000025 /* OfficeState.swift in Sources */,
+				0A0000262C56A00000000026 /* OfficeWalk.swift in Sources */,
+				0A0000272C56A00000000027 /* OfficeEdwardRoutine.swift in Sources */,
+				0A0000282C56A00000000028 /* OfficePeopleArt.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -442,7 +486,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.3.0;
+				MARKETING_VERSION = 0.4.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.edward.CodexMeter;
 				PRODUCT_NAME = AIusage;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -464,7 +508,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.3.0;
+				MARKETING_VERSION = 0.4.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.edward.CodexMeter;
 				PRODUCT_NAME = AIusage;
 				SWIFT_EMIT_LOC_STRINGS = YES;

@@ -25,7 +25,7 @@ enum MeterProvider: String, CaseIterable, Identifiable, Sendable {
         case .cursor:
             return "Cursor"
         case .agy:
-            return "Agy"
+            return "AGY"
         }
     }
 }

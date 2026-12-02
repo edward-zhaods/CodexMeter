@@ -49,17 +49,25 @@ enum PetKind: String, Identifiable, Sendable {
         }
     }
 
-    func menuTitle(vacation: Bool) -> String {
+    var roleName: String {
         switch self {
-        case .codex:
-            return "Codex (开发 A)"
-        case .cursor:
-            return "Cursor"
-        case .gemini:
-            return "Agy (开发 B)"
-        case .claude:
-            return vacation ? "Claude (休假中)" : "Claude (架构师)"
+        case .claude: return "组长"
+        case .codex: return "劳工A"
+        case .gemini: return "劳工B"
+        case .cursor: return "Cursor"
         }
+    }
+
+    func menuTitle(vacation: Bool) -> String {
+        let provider: String
+        switch self {
+        case .codex: provider = "Codex"
+        case .cursor: return roleName
+        case .gemini: provider = "AGY"
+        case .claude: provider = "Claude"
+        }
+        let role = self == .claude && vacation ? "休假中" : roleName
+        return "\(provider) (\(role))"
     }
 
     func subtitle(vacation: Bool) -> String {

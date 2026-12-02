@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 enum MeterTheme {
@@ -52,24 +53,10 @@ enum MeterTheme {
 }
 
 enum MeterPanelMetrics {
-    static let width: CGFloat = 880
     static let heroWidth: CGFloat = 340
     static let sideColumnWidth: CGFloat = 360
     static let heroMinHeight: CGFloat = 120
     static let cardMinHeight: CGFloat = 120
-}
-
-@MainActor
-final class MeterPanelSizer: ObservableObject {
-    @Published var maxContentHeight: CGFloat = 860
-    var onContentHeight: ((CGFloat) -> Void)?
-}
-
-private struct PanelContentHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
 }
 
 struct MeterColumnWidth: LayoutValueKey {
@@ -711,461 +698,142 @@ private func activityLevel(tokens: Int64, maximum: Int64) -> Int {
     }
 }
 
+@MainActor
+enum MeterWindowMetrics {
+    static let windowStyle: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
+    static let minimumContentSize = CGSize(width: 760, height: 365)
+    static let inset: CGFloat = 16
+    static let spacing: CGFloat = 12
+    private static let initialScreenFraction: CGFloat = 0.9
+    private static let aspect = OfficeFloor.size.width / OfficeFloor.size.height
+
+    static func initialContentSize(visibleFrame: CGRect) -> CGSize {
+        let available = NSWindow.contentRect(
+            forFrameRect: CGRect(x: 0, y: 0, width: visibleFrame.width,
+                                 height: floor(visibleFrame.height * initialScreenFraction)),
+            styleMask: windowStyle
+        ).size
+        let width = min(available.width, max(minimumContentSize.width,
+                                            floor(visibleFrame.width * initialScreenFraction)))
+        let layout = layout(in: CGSize(width: width, height: available.height))
+        let height = min(available.height, max(minimumContentSize.height, ceil(layout.height + inset * 2)))
+        return CGSize(width: width, height: height)
+    }
+
+    static func layout(in size: CGSize) -> (sceneWidth: CGFloat, sidebarWidth: CGFloat, height: CGFloat) {
+        let insideWidth = max(1, size.width - inset * 2)
+        let sidebarWidth = min(max(1, insideWidth * 0.4), min(480, max(220, size.width * 0.3)))
+        let sceneWidth = max(1, min(
+            insideWidth - spacing - sidebarWidth,
+            (size.height - inset * 2 - OfficeScene.statusAreaHeight) * aspect
+        ))
+        return (sceneWidth, sidebarWidth, sceneWidth / aspect + OfficeScene.statusAreaHeight)
+    }
+}
+
+@MainActor
+@Observable
+final class MeterWindowVisibility {
+    var isVisible = false
+}
+
 struct MeterPopoverView: View {
-    @ObservedObject var appState: AppState
-    @ObservedObject var sizer: MeterPanelSizer
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var contentHeight: CGFloat = 0
-
-    private var heroWindow: QuotaWindowViewModel? {
-        appState.fiveHourWindow ?? appState.weeklyWindow
-    }
-
-    private var needsScroll: Bool {
-        contentHeight > sizer.maxContentHeight + 1
-    }
+    let appState: AppState
+    let taskProgress: TaskProgressStore
+    let visibility: MeterWindowVisibility
+    @State private var edwardRoutine: OfficeEdwardRoutine?
+    @State private var officeWalks: [PetKind: OfficeWalk] = [:]
 
     var body: some View {
-        Group {
-            if needsScroll {
-                ScrollView(.vertical) {
-                    panelStack
+        GeometryReader { geometry in
+            if visibility.isVisible {
+                let layout = MeterWindowMetrics.layout(in: geometry.size)
+                HStack(alignment: .top, spacing: MeterWindowMetrics.spacing) {
+                    CompanyOfficeView(appState: appState, taskProgress: taskProgress, width: layout.sceneWidth,
+                                      edwardRoutine: $edwardRoutine, walks: $officeWalks)
+                    MeterWindowSidebar(appState: appState, taskProgress: taskProgress)
+                        .frame(width: layout.sidebarWidth, height: layout.height)
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(width: MeterPanelMetrics.width, height: sizer.maxContentHeight, alignment: .top)
-            } else {
-                panelStack
-                    .fixedSize(horizontal: false, vertical: true)
+                .padding(MeterWindowMetrics.inset)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .background(MeterTheme.paper)
         .environment(\.colorScheme, .dark)
-        .environment(\.meterAccent, MeterTheme.accent(for: appState.selectedProvider))
-        .onPreferenceChange(PanelContentHeightKey.self) { height in
-            guard height > 80, abs(height - contentHeight) > 0.5 else { return }
-            contentHeight = height
-            sizer.onContentHeight?(height)
-        }
     }
+}
 
-    private var panelStack: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            header
-            providerSwitch
-            providerPage
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 14)
-        .frame(width: MeterPanelMetrics.width, alignment: .topLeading)
-        .background {
-            GeometryReader { proxy in
-                Color.clear.preference(
-                    key: PanelContentHeightKey.self,
-                    value: proxy.size.width >= MeterPanelMetrics.width - 1 ? proxy.size.height : 0
-                )
-            }
-        }
-    }
+private struct MeterWindowSidebar: View {
+    @ObservedObject var appState: AppState
+    let taskProgress: TaskProgressStore
 
-    @ViewBuilder
-    private var providerPage: some View {
-        switch appState.selectedProvider {
-        case .codex:
-            codexContent
-        case .claude:
-            ClaudeUsageView(appState: appState)
-        case .cursor:
-            CursorUsageView(appState: appState)
-        case .agy:
-            AgyUsageView(appState: appState)
-        }
-    }
-
-    @ViewBuilder
-    private var codexContent: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            meterSectionHeading("额度一览", caption: "RATE LIMIT WINDOWS")
-
-            StretchHStack(spacing: 10) {
-                codexHero
-                    .meterColumn(width: MeterPanelMetrics.heroWidth)
-                fiveHourCard
-                weeklyCard
-                lifetimeTokenCard
-            }
-
-            ForEach(appState.otherWindows) { window in
-                QuotaCard(window: window, isPrimary: false)
-            }
-        }
-
-        StretchHStack(spacing: 10) {
-            TokenActivityView(
-                buckets: appState.tokenUsageDailyBuckets,
-                summary: appState.tokenUsageSummary
-            )
-            SettingsView(appState: appState)
-                .meterColumn(width: MeterPanelMetrics.sideColumnWidth)
-        }
-    }
-
-    @ViewBuilder
-    private var codexHero: some View {
-        if let heroWindow {
-            hero(window: heroWindow)
-        } else {
-            emptyHero
-        }
-    }
-
-    private var providerSwitch: some View {
-        HStack(spacing: 8) {
-            ForEach(PetKind.active.map(\.meterProvider)) { provider in
-                Button {
-                    appState.selectedProvider = provider
-                    if provider == .claude {
-                        Task {
-                            await appState.refreshClaudeUsage()
-                        }
-                    }
-                    if provider == .agy {
-                        Task {
-                            await appState.refreshAgyUsage()
-                        }
-                    }
-                } label: {
-                    Text(provider.title)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(
-                    RetroButtonStyle(
-                        fill: appState.selectedProvider == provider
-                            ? MeterTheme.accent(for: provider)
-                            : MeterTheme.panel,
-                        prominent: appState.selectedProvider == provider
-                    )
-                )
-            }
-        }
-    }
-
-    private var selectedPet: PetKind {
-        switch appState.selectedProvider {
-        case .codex:
-            return .codex
-        case .cursor:
-            return .cursor
-        case .agy:
-            return .gemini
-        case .claude:
-            return .claude
-        }
-    }
-
-    private var header: some View {
-        let pet = selectedPet
-        let mood = appState.petMoods[pet] ?? .idle
-        return HStack(alignment: .center, spacing: 12) {
-            headerSprite(pet: pet, mood: mood)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(pet.menuTitle(vacation: false))
-                    .font(.system(size: 20, weight: .black, design: .rounded))
-                    .foregroundStyle(MeterTheme.ink)
-                    .lineLimit(1)
-
-                Text(pet.subtitle(vacation: false))
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundStyle(MeterTheme.accent(for: appState.selectedProvider))
-                    .lineLimit(1)
-            }
-
-            Spacer()
-            statusBadge
-        }
-    }
-
-    private func headerSprite(pet: PetKind, mood: PetMood) -> some View {
-        TimelineView(.animation(minimumInterval: 0.35, paused: reduceMotion || mood != .working)) { timeline in
-            let tick = Int(timeline.date.timeIntervalSinceReferenceDate / 0.35)
-            let frame = mood == .working && !reduceMotion
-                ? PetPixels.frameIndex(for: pet, frame: tick)
-                : 0
-            let sprite = PetPixels.image(
-                for: pet,
-                pose: mood == .working ? .working : .idle,
-                frame: frame
-            )
-            Image(nsImage: sprite)
-                .resizable()
-                .interpolation(.none)
-                .frame(width: sprite.size.width * 3, height: sprite.size.height * 3)
-                .opacity(mood == .offline ? 0.4 : 1)
-        }
-    }
-
-    private func hero(window: QuotaWindowViewModel) -> some View {
-        RetroCard(
-            fill: MeterTheme.panel,
-            cornerRadius: 17,
-            shadowOffset: CGSize(width: 6, height: 8)
-        ) {
-            ZStack(alignment: .topLeading) {
-                RetroDotPattern()
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("TIME UNTIL NEXT RESET")
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .tracking(1.2)
-                        .foregroundStyle(MeterTheme.mutedInk)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-
-                    Text(heroCountdownText(for: window))
-                        .font(.system(size: 30, weight: .black, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(MeterTheme.accent(for: .codex))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-
-                    Spacer(minLength: 0)
-
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(heroResetDateText(for: window))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.82)
-
-                        Spacer(minLength: 8)
-
-                        Text("\(window.remainingPercentText) 剩余")
-                            .fontWeight(.bold)
-                    }
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundStyle(MeterTheme.mutedInk)
-                }
-                .padding(14)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            }
-            .frame(
-                maxWidth: .infinity,
-                minHeight: MeterPanelMetrics.heroMinHeight,
-                maxHeight: .infinity,
-                alignment: .topLeading
-            )
-        }
-    }
-
-    private var emptyHero: some View {
-        RetroCard(
-            fill: MeterTheme.panel,
-            cornerRadius: 17,
-            shadowOffset: CGSize(width: 6, height: 8)
-        ) {
-            ZStack(alignment: .topLeading) {
-                RetroDotPattern()
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("CONNECTING TO CODEX")
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .tracking(1.2)
-                        .foregroundStyle(MeterTheme.mutedInk)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-
-                    Text("额度同步中")
-                        .font(.system(size: 28, weight: .black, design: .rounded))
-                        .foregroundStyle(MeterTheme.accent(for: .codex))
-
-                    Text("正在读取 Codex app-server 数据")
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundStyle(MeterTheme.mutedInk)
-                }
-                .padding(14)
-            }
-            .frame(
-                maxWidth: .infinity,
-                minHeight: MeterPanelMetrics.heroMinHeight,
-                maxHeight: .infinity,
-                alignment: .topLeading
-            )
-        }
-    }
-
-    @ViewBuilder
-    private var fiveHourCard: some View {
-        if let fiveHourWindow = appState.fiveHourWindow {
-            QuotaCard(
-                window: fiveHourWindow,
-                isPrimary: fiveHourWindow.id == heroWindow?.id
-            )
-        } else {
-            missingQuotaCard(title: "5 小时额度", fill: MeterTheme.yellow)
-        }
-    }
-
-    @ViewBuilder
-    private var weeklyCard: some View {
-        if let weeklyWindow = appState.weeklyWindow {
-            QuotaCard(
-                window: weeklyWindow,
-                isPrimary: weeklyWindow.id == heroWindow?.id
-            )
-        } else {
-            missingQuotaCard(title: "周额度", fill: MeterTheme.pink)
-        }
-    }
-
-    private var lifetimeTokenCard: some View {
-        RetroCard(fill: MeterTheme.blue) {
-            VStack(alignment: .leading, spacing: 7) {
-                Text("累计 TOKENS")
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .tracking(0.7)
-                    .foregroundStyle(MeterTheme.mutedInk)
-                    .lineLimit(1)
-
-                Text(lifetimeTokenText)
-                    .font(.system(size: 24, weight: .black, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(MeterTheme.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.68)
-
-                Spacer(minLength: 0)
-
-                HStack(spacing: 5) {
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(MeterTheme.coral)
-                        .frame(width: 12, height: 12)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 3)
-                                .stroke(Color.black.opacity(0.28), lineWidth: 1.2)
-                        )
-                    Text("APP-SERVER")
-                        .font(.system(size: 9, weight: .medium, design: .monospaced))
-                        .foregroundStyle(MeterTheme.mutedInk)
-                }
-            }
-            .padding(11)
-            .frame(
-                maxWidth: .infinity,
-                minHeight: MeterPanelMetrics.cardMinHeight,
-                maxHeight: .infinity,
-                alignment: .topLeading
-            )
-        }
-    }
-
-    private func missingQuotaCard(title: String, fill: Color) -> some View {
-        RetroCard(fill: fill) {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(title.uppercased())
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .tracking(0.7)
-                    .foregroundStyle(MeterTheme.mutedInk)
-                    .lineLimit(1)
-
-                Text("--")
-                    .font(.system(size: 24, weight: .black, design: .rounded))
-                    .foregroundStyle(MeterTheme.ink)
-
-                Spacer(minLength: 0)
-
-                Text("等待数据")
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .foregroundStyle(MeterTheme.mutedInk)
+                heading("累计 Token")
+                ForEach(PetKind.active) { kind in
+                    tokenRow(kind)
+                }
             }
-            .padding(11)
-            .frame(
-                maxWidth: .infinity,
-                minHeight: MeterPanelMetrics.cardMinHeight,
-                maxHeight: .infinity,
-                alignment: .topLeading
-            )
+
+            Rectangle()
+                .fill(OfficeInk.color(0x333B51))
+                .frame(height: 1)
+
+            heading("任务")
+            if taskProgress.tasks.isEmpty {
+                Text("暂无任务")
+                    .font(.system(size: 12))
+                    .foregroundStyle(PetPalette.muted)
+            } else {
+                ScrollView {
+                    TaskProgressSection(tasks: taskProgress.tasks, titleLineLimit: 2)
+                }
+            }
         }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(OfficeInk.color(0x1B2033))
+        .overlay(Rectangle().strokeBorder(OfficeInk.color(0x333B51), lineWidth: 1))
     }
 
-    private var statusBadge: some View {
-        HStack(spacing: 7) {
-            Circle()
-                .fill(statusColor)
-                .frame(width: 8, height: 8)
-                .overlay(Circle().stroke(Color.white.opacity(0.35), lineWidth: 1))
+    private func heading(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(PetPalette.text)
+            .accessibilityAddTraits(.isHeader)
+    }
 
-            Text(statusBadgeText)
-                .font(.system(size: 11, weight: .bold, design: .rounded))
-                .foregroundStyle(MeterTheme.ink)
-                .lineLimit(1)
+    private func tokenRow(_ kind: PetKind) -> some View {
+        let glance = appState.quotaGlance(for: kind)
+        let detail = [glance.primary, glance.secondary].compactMap { $0 }.joined(separator: " · ")
+        return HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("\(kind.roleName)（\(kind.meterProvider.title)）")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(kind.accent)
+
+                Text(detail)
+                    .font(.system(size: 11))
+                    .foregroundStyle(PetPalette.muted)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(appState.lifetimeTokens(for: kind).map(compactTokenText) ?? "—")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(PetPalette.text)
+                    .monospacedDigit()
+
+                if kind == .gemini, let note = appState.agyTokenUsage?.coverageNote {
+                    Text(note)
+                        .font(.system(size: 10))
+                        .foregroundStyle(PetPalette.muted)
+                }
+            }
+            .fixedSize()
         }
-        .padding(.horizontal, 10)
-        .frame(height: 28)
-        .background(
-            MeterTheme.panel,
-            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(MeterTheme.accent(for: appState.selectedProvider), lineWidth: 1.2)
-        )
-    }
-
-    private func heroCountdownText(for window: QuotaWindowViewModel) -> String {
-        window.resetCountdownShort.map { "\($0)后" } ?? "等待重置时间"
-    }
-
-    private func heroResetDateText(for window: QuotaWindowViewModel) -> String {
-        guard let resetDate = window.resetDate else {
-            return "\(window.title) · 重置时间未知"
-        }
-        return "\(window.title) · \(resetDate.formatted(date: .abbreviated, time: .shortened))"
-    }
-
-    private var lifetimeTokenText: String {
-        guard let lifetimeTokenCount = appState.lifetimeTokenCount else { return "--" }
-        return max(0, lifetimeTokenCount).formatted(
-            .number
-                .notation(.compactName)
-                .precision(.fractionLength(0...1))
-        )
-    }
-
-    private var statusBadgeText: String {
-        switch appState.selectedProvider {
-        case .codex:
-            return appState.isCachedDataStale ? "缓存" : appState.statusText
-        case .claude:
-            return appState.claudeStatusText
-        case .cursor:
-            return appState.cursorStatusText
-        case .agy:
-            return appState.agyStatusText
-        }
-    }
-
-    private var statusColorName: String {
-        switch appState.selectedProvider {
-        case .codex:
-            return appState.statusColorName
-        case .claude:
-            return appState.claudeStatusColorName
-        case .cursor:
-            return appState.cursorStatusColorName
-        case .agy:
-            return appState.agyStatusColorName
-        }
-    }
-
-    private var statusColor: Color {
-        switch statusColorName {
-        case "green":
-            return MeterTheme.success
-        case "orange":
-            return MeterTheme.warning
-        default:
-            return MeterTheme.danger
-        }
+        .accessibilityElement(children: .combine)
     }
 }

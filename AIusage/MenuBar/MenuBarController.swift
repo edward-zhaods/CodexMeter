@@ -3,14 +3,13 @@ import Combine
 import SwiftUI
 
 @MainActor
-final class MenuBarController: NSObject, NSPopoverDelegate {
+final class MenuBarController: NSObject, NSPopoverDelegate, NSWindowDelegate {
     private let appState: AppState
     private let statusItem: NSStatusItem
     private let popover = NSPopover()
     private let taskProgress = TaskProgressStore()
     private var meterWindow: NSWindow?
-    private let meterSizer = MeterPanelSizer()
-    private var meterContentHeight: CGFloat = 0
+    private let meterVisibility = MeterWindowVisibility()
     private var floatingPanel: NSPanel?
     private var floatingView: FloatingStatusView?
     private var animationTimer: Timer?
@@ -44,30 +43,25 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         popover.delegate = self
         popover.appearance = NSAppearance(named: .darkAqua)
         popover.contentSize = NSSize(width: 360, height: 320)
-        let host = NSHostingController(rootView: PetsMenuView(appState: appState, taskProgress: taskProgress))
+        let host = NSHostingController(
+            rootView: AgentStatusPanel(appState: appState, taskProgress: taskProgress) { [weak self] kind in
+                self?.selectPet(kind)
+            }
+        )
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handlePetSelect(_:)),
-            name: .petsMenuSelect,
-            object: nil
-        )
     }
 
     func popoverWillShow(_ notification: Notification) {
-        taskProgress.start()
+        taskProgress.setVisible(true, in: .menu)
     }
 
     func popoverDidClose(_ notification: Notification) {
-        taskProgress.stop()
+        taskProgress.setVisible(false, in: .menu)
     }
 
-    @objc private func handlePetSelect(_ notification: Notification) {
-        guard let rawValue = notification.object as? String,
-              let kind = PetKind.active.first(where: { $0.rawValue == rawValue }) else { return }
-        appState.selectedProvider = kind.meterProvider
-        appState.refreshIfNeededForPopover()
+    private func selectPet(_ kind: PetKind) {
+        appState.floatingProvider = kind.meterProvider
         popover.performClose(nil)
         showMeterWindow()
     }
@@ -114,7 +108,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         button.image = PetPixels.statusBarImage(moods: appState.petMoods, frame: petFrame)
         button.imagePosition = .imageOnly
         button.title = ""
-        button.toolTip = "AIusage \(PetsMenuView.appVersion) · \(appState.petStatusSummary())"
+        button.toolTip = "AIusage \(AgentStatusPanel.appVersion) · \(appState.petStatusSummary())"
     }
 
     func showFloatingStatus() {
@@ -208,7 +202,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
             circularUsageText: display.circularUsage,
             progress: display.progress,
             accentColor: display.color,
-            isStale: appState.selectedProvider == .codex && appState.isCachedDataStale,
+            isStale: appState.floatingProvider == .codex && appState.isCachedDataStale,
             style: appState.floatingDisplayStyle
         )
         floatingView.toolTip = "\(display.name) \(display.percent) · \(display.reset)"
@@ -226,7 +220,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     )
 
     private var floatingDisplay: FloatingDisplay {
-        switch appState.selectedProvider {
+        switch appState.floatingProvider {
         case .codex:
             return codexFloatingDisplay
         case .claude:
@@ -328,13 +322,13 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
             }
             let title = failedMessage == nil ? "同步中" : "读取失败"
             let detail = failedMessage ?? "读取 agy 额度"
-            return ("Agy", title, title, detail, title, "Agy", 0, appState.floatingQuotaColor)
+            return ("AGY", title, title, detail, title, "AGY", 0, appState.floatingQuotaColor)
         }
 
         let window = bucket.window
         let countdown = window.resetCountdownLong ?? window.resetLineText
         return (
-            "Agy",
+            "AGY",
             window.remainingPercentText,
             window.remainingPercentText,
             window.resetLineText,
@@ -371,42 +365,48 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     }
 
     @objc private func showWindowFromFloatingStatus() {
-        showMeterWindow()
+        showMeterWindow(on: floatingPanel?.screen)
     }
 
-    func showMeterWindow() {
-        updateMeterLimit()
-        _ = ensureMeterWindow()
-        guard let window = meterWindow else { return }
-        if meterContentHeight > 1 {
-            resizeMeterWindow(toContentHeight: meterContentHeight)
-        } else {
-            placeMeterWindowCentered(window)
+    private func showMeterWindow(on sourceScreen: NSScreen? = nil) {
+        appState.refreshIfNeededForPopover()
+        let screen = sourceScreen ?? statusItem.button?.window?.screen ?? meterWindow?.screen ?? NSScreen.main
+        let window = ensureMeterWindow(visibleFrame: screen?.visibleFrame)
+        if !window.isVisible { placeMeterWindowCentered(window, in: screen?.visibleFrame) }
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
         }
         window.makeKeyAndOrderFront(nil)
-        placeMeterWindowCentered(window)
         NSApp.activate(ignoringOtherApps: true)
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(80))
-            guard let window = self.meterWindow else { return }
-            if self.meterContentHeight > 1 {
-                self.resizeMeterWindow(toContentHeight: self.meterContentHeight)
-            } else {
-                self.placeMeterWindowCentered(window)
-            }
-            window.alphaValue = 1
-        }
+        updateMeterWindowVisibility()
     }
 
-    @discardableResult
-    private func ensureMeterWindow() -> Bool {
-        if meterWindow != nil { return false }
+    private func ensureMeterWindow(visibleFrame: NSRect?) -> NSWindow {
+        if let meterWindow { return meterWindow }
 
+        let window = Self.makeMeterWindow(
+            rootView: MeterPopoverView(appState: appState, taskProgress: taskProgress, visibility: meterVisibility),
+            visibleFrame: visibleFrame
+        )
+        window.delegate = self
+        meterWindow = window
+        return window
+    }
+
+    static func makeMeterWindow(rootView: MeterPopoverView, visibleFrame: NSRect?) -> NSWindow {
+        let initialSize = MeterWindowMetrics.initialContentSize(
+            visibleFrame: visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        )
+        let minimumSize = MeterWindowMetrics.minimumContentSize
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: MeterPanelMetrics.width, height: 360),
-            styleMask: [.titled, .closable, .miniaturizable],
+            contentRect: NSRect(origin: .zero, size: initialSize),
+            styleMask: MeterWindowMetrics.windowStyle,
             backing: .buffered,
             defer: false
+        )
+        window.contentMinSize = NSSize(
+            width: min(minimumSize.width, initialSize.width),
+            height: min(minimumSize.height, initialSize.height)
         )
         window.title = "AIusage"
         window.titlebarAppearsTransparent = true
@@ -420,61 +420,46 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         )
         window.isReleasedWhenClosed = false
         window.isRestorable = false
-        window.alphaValue = 0
 
-        meterSizer.onContentHeight = { [weak self] height in
-            Task { @MainActor in
-                guard let self else { return }
-                self.meterContentHeight = height
-                self.resizeMeterWindow(toContentHeight: height)
-            }
-        }
-        let hosting = NSHostingController(
-            rootView: MeterPopoverView(appState: appState, sizer: meterSizer)
-        )
-        meterWindow = window
+        let hosting = NSHostingController(rootView: rootView)
+        hosting.sizingOptions = []
+        // AppKit adopts the hosting view's size when assigning the controller.
+        hosting.view.frame = NSRect(origin: .zero, size: initialSize)
         window.contentViewController = hosting
-        placeMeterWindowCentered(window)
-        hosting.view.layoutSubtreeIfNeeded()
-        return true
+        return window
     }
 
-    private func updateMeterLimit() {
-        let limit = meterMaxContentHeight()
-        if abs(meterSizer.maxContentHeight - limit) > 0.5 {
-            meterSizer.maxContentHeight = limit
-        }
+    func windowWillClose(_ notification: Notification) {
+        setMeterWindowVisible(false)
     }
 
-    private func meterMaxContentHeight() -> CGFloat {
-        let screen = statusItem.button?.window?.screen ?? meterWindow?.screen ?? NSScreen.main
-        let visible = screen?.visibleFrame.height ?? 900
-        let titlebar: CGFloat
-        if let window = meterWindow, window.frame.height > 0 {
-            let content = window.contentRect(forFrameRect: window.frame).height
-            titlebar = max(28, window.frame.height - content)
-        } else {
-            titlebar = 28
-        }
-        return max(420, visible - titlebar - 6)
+    func windowDidMiniaturize(_ notification: Notification) {
+        setMeterWindowVisible(false)
     }
 
-    private func resizeMeterWindow(toContentHeight height: CGFloat) {
+    func windowDidDeminiaturize(_ notification: Notification) {
+        updateMeterWindowVisibility()
+    }
+
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        updateMeterWindowVisibility()
+    }
+
+    private func updateMeterWindowVisibility() {
         guard let window = meterWindow else { return }
-        updateMeterLimit()
-        let contentHeight = min(max(height, 120), meterSizer.maxContentHeight)
-        let target = NSSize(width: MeterPanelMetrics.width, height: contentHeight)
-        let current = window.contentRect(forFrameRect: window.frame).size
-        if abs(current.width - target.width) > 0.5 || abs(current.height - target.height) > 0.5 {
-            window.setContentSize(target)
-        }
-        placeMeterWindowCentered(window)
-        window.alphaValue = 1
+        let visible = window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
+        setMeterWindowVisible(visible)
     }
 
-    private func placeMeterWindowCentered(_ window: NSWindow) {
-        let screen = statusItem.button?.window?.screen ?? window.screen ?? NSScreen.main
-        guard let visible = screen?.visibleFrame else {
+    private func setMeterWindowVisible(_ visible: Bool) {
+        guard meterVisibility.isVisible != visible else { return }
+        meterVisibility.isVisible = visible
+        taskProgress.setVisible(visible, in: .window)
+        appState.setOfficeActive(visible)
+    }
+
+    private func placeMeterWindowCentered(_ window: NSWindow, in visibleFrame: NSRect?) {
+        guard let visible = visibleFrame else {
             window.center()
             return
         }

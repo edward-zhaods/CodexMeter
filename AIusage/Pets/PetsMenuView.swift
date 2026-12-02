@@ -1,13 +1,10 @@
 import AppKit
 import SwiftUI
 
-extension Notification.Name {
-    static let petsMenuSelect = Notification.Name("petsMenuSelect")
-}
-
-struct PetsMenuView: View {
+struct AgentStatusPanel: View {
     @ObservedObject var appState: AppState
     let taskProgress: TaskProgressStore
+    let onSelect: (PetKind) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -15,16 +12,16 @@ struct PetsMenuView: View {
             let frame = reduceMotion
                 ? 0
                 : Int(timeline.date.timeIntervalSinceReferenceDate / 0.35) % PetPixels.frameCount
-            menu(frame: frame)
+            panel(frame: frame)
         }
     }
 
-    private func menu(frame: Int) -> some View {
+    private func panel(frame: Int) -> some View {
         Grid(alignment: .leading, verticalSpacing: 2) {
             ForEach(PetKind.active) { kind in
                 GridRow {
                     Button {
-                        NotificationCenter.default.post(name: .petsMenuSelect, object: kind.rawValue)
+                        onSelect(kind)
                     } label: {
                         row(kind, frame: frame)
                     }
@@ -33,12 +30,12 @@ struct PetsMenuView: View {
             }
 
             if !taskProgress.tasks.isEmpty {
-                menuDivider
+                divider
                 TaskProgressSection(tasks: taskProgress.tasks)
                     .gridCellUnsizedAxes(.horizontal)
             }
 
-            menuDivider
+            divider
 
             HStack {
                 Button {
@@ -75,7 +72,7 @@ struct PetsMenuView: View {
         .preferredColorScheme(.dark)
     }
 
-    private var menuDivider: some View {
+    private var divider: some View {
         Rectangle()
             .fill(Color.white.opacity(0.12))
             .frame(height: 1)
@@ -84,7 +81,7 @@ struct PetsMenuView: View {
     }
 
     static var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.3.0"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.4.1"
     }
 
     private func row(_ kind: PetKind, frame: Int) -> some View {

@@ -34,7 +34,7 @@ struct AgyUsageView: View {
         let percent = bucket?.window.remainingPercentText ?? "--"
         let detail = bucket.map { item in
             let date = item.resetDate.map { CountdownFormatter.resetDateText($0) }
-            let groupTitle = picked?.groupTitle ?? "Agy"
+            let groupTitle = picked?.groupTitle ?? "AGY"
             if let date {
                 return "\(groupTitle) · \(date) · \(item.window.resetLineText)"
             }

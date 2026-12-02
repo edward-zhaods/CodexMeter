@@ -68,9 +68,10 @@ final class AppState: ObservableObject {
     @Published private(set) var cursorSyncState: CursorSyncState = .idle
     @Published private(set) var agyUsage: AgyUsageSnapshot?
     @Published private(set) var agySyncState: AgySyncState = .idle
-    @Published var selectedProvider: MeterProvider {
+    @Published private(set) var agyTokenUsage: AgyTokenUsage?
+    @Published var floatingProvider: MeterProvider {
         didSet {
-            UserDefaults.standard.set(selectedProvider.rawValue, forKey: DefaultsKeys.selectedProvider)
+            UserDefaults.standard.set(floatingProvider.rawValue, forKey: DefaultsKeys.floatingProvider)
         }
     }
     @Published var customCodexPath: String {
@@ -91,6 +92,7 @@ final class AppState: ObservableObject {
     @Published private(set) var petMoods: [PetKind: PetMood] = Dictionary(
         uniqueKeysWithValues: PetKind.active.map { ($0, .idle) }
     )
+    @Published private(set) var petActivity = PetActivitySnapshot()
 
     private let notificationService = NotificationService()
     private var client: CodexAppServerClient?
@@ -106,8 +108,10 @@ final class AppState: ObservableObject {
     private var cursorSyncInFlight = false
     private var agyRefreshTask: Task<Void, Never>?
     private var agySyncInFlight = false
+    private let agyTokenScanner = AgyTokenScanner()
+    private var agyTokenScanInFlight = false
     private var petRefreshTask: Task<Void, Never>?
-    private var petActivity = PetActivitySnapshot()
+    private var isOfficeActive = false
     private var didProbePets = false
 
     init() {
@@ -117,9 +121,9 @@ final class AppState: ObservableObject {
             rawValue: UserDefaults.standard.string(forKey: DefaultsKeys.floatingDisplayStyle) ?? ""
         ) ?? .detailed
         let savedProvider = MeterProvider(
-            rawValue: UserDefaults.standard.string(forKey: DefaultsKeys.selectedProvider) ?? ""
+            rawValue: UserDefaults.standard.string(forKey: DefaultsKeys.floatingProvider) ?? ""
         )
-        selectedProvider = PetKind.active.first { $0.meterProvider == savedProvider }?.meterProvider ?? .codex
+        floatingProvider = PetKind.active.first { $0.meterProvider == savedProvider }?.meterProvider ?? .codex
         if let cachedTokenCount = UserDefaults.standard.object(
             forKey: DefaultsKeys.lifetimeTokenCount
         ) as? NSNumber {
@@ -196,7 +200,7 @@ final class AppState: ObservableObject {
     }
 
     var floatingQuotaColor: NSColor {
-        switch selectedProvider {
+        switch floatingProvider {
         case .claude:
             return FloatingQuotaPalette.claude
         case .cursor:
@@ -273,6 +277,7 @@ final class AppState: ObservableObject {
         claudeRefreshTask?.cancel()
         agyRefreshTask?.cancel()
         petRefreshTask?.cancel()
+        petRefreshTask = nil
         Task {
             await client?.stop()
         }
@@ -545,11 +550,28 @@ final class AppState: ObservableObject {
     private func startAgyRefreshLoop() {
         agyRefreshTask?.cancel()
         agyRefreshTask = Task { [weak self] in
-            await self?.refreshAgyUsage(force: true)
             while !Task.isCancelled {
+                await self?.refreshAgySnapshots()
                 try? await Task.sleep(for: .seconds(300))
-                await self?.refreshAgyUsage(force: true)
             }
+        }
+    }
+
+    private func refreshAgySnapshots() async {
+        async let tokens: Void = refreshAgyTokenUsageIfNeeded()
+        await refreshAgyUsage(force: true)
+        await tokens
+    }
+
+    private func refreshAgyTokenUsageIfNeeded() async {
+        guard isOfficeActive, !agyTokenScanInFlight else { return }
+        agyTokenScanInFlight = true
+        defer { agyTokenScanInFlight = false }
+        do {
+            let usage = try await agyTokenScanner.scan()
+            if usage != agyTokenUsage { agyTokenUsage = usage }
+        } catch {
+            // Keep the last successful snapshot if a transcript cannot be read this time.
         }
     }
 
@@ -561,20 +583,36 @@ final class AppState: ObservableObject {
         .joined(separator: " · ")
     }
 
-    private func startPetRefreshLoop() {
-        petRefreshTask?.cancel()
+    func setOfficeActive(_ active: Bool) {
+        guard active != isOfficeActive else { return }
+        isOfficeActive = active
+        if petRefreshTask != nil { startPetRefreshLoop(immediately: active) }
+        if active {
+            Task { [weak self] in await self?.refreshAgyTokenUsageIfNeeded() }
+        }
+    }
+
+    private func startPetRefreshLoop(immediately: Bool = true) {
+        let previous = petRefreshTask
+        previous?.cancel()
+        let interval: Duration = .seconds(isOfficeActive ? 5 : 20)
         petRefreshTask = Task { [weak self] in
+            // A cancelled loop can still be waiting for a detached disk scan.
+            await previous?.value
+            if !immediately, !Task.isCancelled { try? await Task.sleep(for: interval) }
             while !Task.isCancelled {
                 await self?.refreshPetMoods()
-                try? await Task.sleep(for: .seconds(20))
+                if !Task.isCancelled { try? await Task.sleep(for: interval) }
             }
         }
     }
 
     private func refreshPetMoods() async {
-        petActivity = await Task.detached(priority: .utility) {
+        let snapshot = await Task.detached(priority: .utility) {
             PetActivityProbe.capture()
         }.value
+        guard !Task.isCancelled else { return }
+        if snapshot != petActivity { petActivity = snapshot }
         didProbePets = true
         applyPetMoods()
     }
@@ -640,6 +678,15 @@ final class AppState: ObservableObject {
             }
             let today = compactTokenText(usage.totals(in: .today).total)
             return PetQuotaGlance(primary: "今日 \(today)", secondary: nil)
+        }
+    }
+
+    func lifetimeTokens(for kind: PetKind) -> Int64? {
+        switch kind {
+        case .claude: return claudeUsage?.totals(in: .all).total
+        case .codex: return lifetimeTokenCount
+        case .gemini: return agyTokenUsage?.total
+        case .cursor: return nil
         }
     }
 
@@ -900,5 +947,5 @@ private enum DefaultsKeys {
     static let cachedSnapshotDate = "cachedSnapshotDate"
     static let lifetimeTokenCount = "lifetimeTokenCount"
     static let cachedTokenUsage = "cachedTokenUsage"
-    static let selectedProvider = "meterSelectedProvider"
+    static let floatingProvider = "meterSelectedProvider"
 }

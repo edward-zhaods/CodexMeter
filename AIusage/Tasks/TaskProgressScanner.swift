@@ -29,6 +29,7 @@ actor TaskProgressScanner {
                       let data = try? Data(contentsOf: progressFile),
                       let task = try? decoder.decode(TaskProgress.self, from: data),
                       task.version == 1,
+                      task.status != .done,
                       now.timeIntervalSince(task.updatedAt) <= task.status.retention else { continue }
                 // The dispatcher omits current when it initializes a planning task.
                 guard task.current != nil || task.status == .planning else { continue }
