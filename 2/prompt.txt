@@ -1,0 +1,19 @@
+看看aiusage这个项目，我做这个项目初衷就是为了让agent协同工作，我能看见他们的工作状态和剩余额度。现在cursor我已经不订阅了，目前就剩claude codex agy， /edward-dev-workflow 这不是我那个工作流吗，让你给codex和agy派活，然后我现在就发现一个问题每次我都要问你进度和剩余额度我感觉很繁琐，能不能这样每次你派活之前让他们给切分一下，不如一个任务切分20块，然后做一个进度条，比如20块完成10块就是50%，我都在ai这个项目里能看见任务进度，还有额度剩余还有重置时间。codex 和 agy分别是开发A和B claude就叫架构师吧，你的角色依旧是架构设计 产品设计 测试验收 任务派发。codex和agy依旧负责开发。在截图的退出上方位置显示任务进度条，十个任务就显示十个进度条。只显示codex和agy的任务进度条就行，调研一下可行吗，如果可行就让codex完善一下这个项目
+
+---
+
+<task-notification>
+<task-id>bbtwzvwep</task-id>
+<tool-use-id>toolu_01TBxPpbSgxxHwbgdM8yNBfG</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-edward-Desktop-tingyun/a524a20a-8246-41fb-9529-b4fa1703b371/tasks/bbtwzvwep.output</output-file>
+<status>completed</status>
+<summary>Background command "Dispatch AIusage progress-bar task to Codex" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+任务完成就可以消失了 我看那任务都完成了怎么还在呢
+
+---
+
+Commit the working tree changes with a sensible message.
