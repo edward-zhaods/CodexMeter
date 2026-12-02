@@ -1,0 +1,96 @@
+# AIusage 任务进度条与角色调整
+
+角色声明：你是本任务的开发人员。直接实现，不要委派给其他 CLI 或代理，完成后把交付说明作为最终回复。
+
+## 背景
+AIusage（`/Users/edward/Desktop/AIusage`，Swift 6 + SwiftUI，macOS 14+ 菜单栏应用）点开菜单栏宠物图标会弹出 `AIusage/Pets/PetsMenuView.swift`：每个 AI 一行（像素宠物、名字、剩余额度和重置时间、工作中/闲着）。Edward 用它看多个 agent 协同工作的状态。现在要做两件事：
+
+1. 调整角色：Cursor 已退订，不再显示；Claude 是架构师，Codex 是开发 A，Agy 是开发 B。
+2. 在菜单里显示 Codex 和 Agy 正在做的开发任务进度条。
+
+## 进度数据（已定，不要改格式）
+Claude 派活时，每个任务一个目录 `~/.claude/dev-tasks/<project>/<task>/`，开发者会持续更新其中的 `progress.json`：
+
+```json
+{
+  "version": 1,
+  "agent": "codex",            // "codex" | "agy"，其他值忽略
+  "project": "aiusage",
+  "task": "01-task-progress-bars",
+  "title": "AIusage 任务进度条",
+  "status": "running",          // "planning" | "running" | "done" | "failed"
+  "chunks": [{"title": "读代码", "done": true}, {"title": "写扫描器", "done": false}],
+  "current": "写扫描器",
+  "startedAt": "2026-12-02T14:30:00+08:00",
+  "updatedAt": "2026-12-02T14:35:12+08:00"
+}
+```
+写入方是 `~/.claude/skills/edward-dev-workflow/scripts/progress.py`（原子替换写入），可以读它了解语义，不要改它。进度 = 已完成块数 / 总块数。字段缺失或 JSON 坏了要容错（跳过该文件，不崩溃）。
+
+## 目标行为
+### A. 角色
+- 菜单只显示三行，顺序：Claude (架构师)、Codex (开发 A)、Agy (开发 B)。名字后面保持现在的 `：` 风格。
+- Cursor 不出现在菜单和菜单栏状态图标里。Cursor 的后台同步如果能干净地停掉就停掉（省资源）；Cursor 相关源文件保留，不要删。`AIusage/Cursor/CursorUsageModels.swift` 里已有一处 Edward 的未提交改动，保留原样。
+- `PetKind` 的 subtitle 等文案同步改成新角色（Claude 架构设计·产品设计·测试验收·任务派发；Codex/Agy 功能开发）。其他页面（详情窗口、设置）里如果有角色名也一起改。
+
+### B. 任务进度区
+- 位置：三行宠物下面、“退出”上面的分隔线之前，单独一个区块，前后用和现在一样的分隔线隔开。没有可显示的任务时整个区块不显示（不留空分隔线）。
+- 每个任务一行（一条进度条），最多显示 10 条，超出显示一行灰字“还有 N 个任务”。
+- 显示哪些任务：`agent` 为 codex/agy，且满足其一：
+  - status 是 planning/running，且 updatedAt 在 12 小时内（更旧的视为僵死，不显示）；
+  - status 是 done/failed，且 updatedAt 在 30 分钟内。
+- 排序：进行中的在前（按 startedAt 早的在前），结束的在后（按 updatedAt 新的在前）。
+- 每行内容：
+  - 左侧小标签“开发 A”（Codex 绿色，用 `PetKind.codex.accent`）/“开发 B”（Agy 蓝色，用 `PetKind.gemini.accent`）；
+  - 任务标题（单行，过长省略）；
+  - 右侧 `10/20 · 50%`，等宽数字；
+  - 下方一条进度条，宽度与菜单内容同宽，填充色用对应 agent 的 accent；
+  - 进度条下方一行小号灰字显示 `current`（为空则不显示这一行）；
+  - planning：右侧显示“切分中”，进度条为空；done：右侧显示“完成”，条满且用绿色；failed：右侧显示“中断 x/y”，填充用红色系。
+- 风格与现有菜单一致（深色、`PetPalette` 颜色、圆角），不撑宽菜单：标题省略而不是把菜单撑宽。
+- 刷新：菜单打开期间每 3–5 秒重新扫描一次；扫描放在后台，不阻塞主线程。目录不存在时视为无任务。
+- 扫描目录默认 `~/.claude/dev-tasks`，支持环境变量 `AIUSAGE_DEV_TASKS_DIR` 覆盖（便于测试）。只扫两层 `*/*/progress.json`，不递归更深。
+
+### C. 版本与说明
+- 版本号升到 0.3.0（`MARKETING_VERSION`，以及 `PetsMenuView.appVersion` 的兜底值）。
+- README 功能列表补一句任务进度区和 progress.json 位置；把 Cursor 的描述改成“已不在菜单显示”或移除。
+
+## 实现约束
+- 新代码放 `AIusage/Tasks/`（如 `TaskProgressModels.swift`、`TaskProgressScanner.swift`、`TaskProgressSection.swift`）。`scripts/build-clt.sh` 自动收集所有 `.swift`；如果新增文件需要登记到 `AIusage.xcodeproj/project.pbxproj` 才能被 Xcode 构建，一并登记。
+- 遵守 Swift 6 严格并发（项目用 `-swift-version 6`），不引入第三方依赖。
+- 范围只限 AIusage 仓库。不改 `~/.claude` 下任何文件。
+
+## 先切块
+开工前按文末“进度上报”切块并上报——这个任务本身就是新进度条的第一个真实数据源。
+
+## 自验要求（交付前必须做，贴命令和结果）
+1. `./scripts/build-clt.sh` 构建成功（若本机有 Xcode，再跑 README 里的 `xcodebuild` 构建命令）。
+2. 用 `AIUSAGE_DEV_TASKS_DIR` 指向一个临时目录，造至少这几个样例：codex running 10/20、agy planning、agy done（5 分钟前）、codex failed 3/8、一个 1 天前的 running（应隐藏）、一个坏 JSON（应跳过）、一个 agent=cursor（应隐藏）。用最小可执行手段证明筛选/排序/百分比结果正确（例如给扫描器写一个可独立编译运行的小检查程序，或在 DEBUG 下加一个命令行自检入口；不要留下影响正式运行的副作用）。贴出输出。
+3. 说明你如何确认 Cursor 已不出现在菜单和状态图标里（指出代码位置）。
+4. 证据级别标注为 Source / Local；UI 截图由 Claude 验收时自己做，你不需要截图。
+
+## 交付格式
+变更说明、改动文件列表、diff 摘要、自验命令与结果、证据级别、已知问题/未做项。
+
+## 执行边界
+- 当前分支已由 Claude 切好：`feat/task-progress`。不要执行任何 git 写操作，只改工作区文件。
+- 不安装软件，不改系统配置，不启动/杀掉正在运行的 AIusage 进程。
+
+## 高危操作约束（派发脚本自动附加，每个任务都适用）
+你有本机、集群和服务器的权限，但本任务只做开发和本地测试。下面这些操作**一律不做**；确实需要时停下，在最终回复里写明要做什么、为什么，由 Claude 决定。
+1. Git：不 commit、push、merge、rebase、reset、stash、checkout/switch 分支、删分支或 tag，不改 git 配置。只改工作区文件。
+2. 删除：不删仓库外的任何文件；仓库内只删本任务明确要删的文件；不用 `rm -rf` 删目录（本任务自己建的临时目录除外）。
+3. 远端数据库：不连 9.36、9130 或任何远端库做写操作（迁移、DDL、INSERT/UPDATE/DELETE、TRUNCATE）。本机测试库（local-db-test 起的临时容器）不受限。
+4. 集群：不执行 kubectl/helm 的 apply、create、delete、patch、edit、scale、rollout、set、label、annotate、drain、cordon，不 exec 进 Pod 改东西；只读的 get/describe/logs 可以。
+5. 服务器：不 SSH 到服务器做写操作、重启服务、改配置、装软件；只读查看可以。
+6. 本机环境：不改 `~/.kube`、`~/.ssh`、`~/.codex`、`~/.claude`（任务目录除外）、shell 配置；不全局安装或升级软件（brew、npm -g、pip 全局）；不删别人的 Docker 容器、镜像、卷，不 `docker system prune`。
+7. 对外：不建 MR/PR、不发消息、不调用会改远端状态的 API（GitLab、IM、监控平台等）。
+8. 密钥：不打印、不写进代码或日志、不提交 token、密码、私钥。
+
+## 进度上报（派发脚本自动附加，每个任务都适用）
+Edward 在菜单栏 App 里看你的实时进度，必须按下面做：
+1. 动手写代码前，先把本任务切成 5–20 块可独立完成的小块（大任务接近 20 块，小任务 5 块左右），每块一句中文短标题，然后执行一次：
+   `python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/01-task-progress-bars plan "第1块标题" "第2块标题" ...`
+2. 开始某块时（可选）：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/01-task-progress-bars start <序号>`；完成某块后立刻：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/01-task-progress-bars done <序号>`（序号从 1 开始）。
+3. 返修时如果已有切块，继续沿用；返修内容需要新增工作就重新 `plan`，已完成的块也写进去后再逐个 `done`。
+4. 只用这个脚本改 progress.json，不手写。脚本失败不影响开发，但要在最终回复里说明。
