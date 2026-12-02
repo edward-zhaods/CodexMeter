@@ -1,0 +1,380 @@
+# 返修 4：侧栏一律单行显示 + 组长显示 Claude 额度
+
+## 1. 一行显示，不要换行（Edward 原话）
+- 右上角“累计 Token”每个角色只占**一行**：`组长（Claude）  剩余 72% · 12月9日重置 ……… 17.9B`。名字（accent 色）→ 小号灰字额度 → 右对齐累计数字，全部同一行。放不下时额度文字截断（省略号），名字和数字不截断。
+- AGY 的口径说明不再单独占一行：改成数字旁的一个小图标或缩写（例如 `80M*`），鼠标悬停 `.help("不含缓存写/思考 Token")` 显示说明。
+- 任务列表的标题也改回**单行**，过长省略号截断，悬停显示完整标题（`.help`）；当前块那行小字同样单行。
+- 默认窗口宽度下整体不换行。
+
+## 2. 组长显示 Claude 订阅额度和重置时间
+Claude Code 官方只通过 statusline 脚本的 stdin JSON 提供额度：`rate_limits.five_hour.used_percentage`、`rate_limits.five_hour.resets_at`（Unix 秒）、`rate_limits.seven_day.*` 同结构；只有订阅用户、且会话收到过 API 响应后才有，单个窗口可能缺失。Claude 会另外写一个 statusline 脚本，把这些数据落到：
+
+`~/.claude/aiusage/claude-rate-limits.json`
+```json
+{"updatedAt": 1764660000, "five_hour": {"used_percentage": 28.0, "resets_at": 1764670000}, "seven_day": {"used_percentage": 41.5, "resets_at": 1765200000}}
+```
+（任一窗口可能缺失；`updatedAt` 是 Unix 秒。）
+
+App 侧要求：
+- 新增读取该文件的小模块（后台读取，随现有刷新节奏，窗口可见时每 30 秒左右重读即可），支持环境变量 `AIUSAGE_CLAUDE_LIMITS_FILE` 覆盖路径便于测试。
+- 组长的 glance 改为：有数据时显示 `剩余 {100-used}% · {重置日期}重置`，口径与 Codex 一致——优先用 `seven_day`（周额度，和 Codex 一样显示日期）；若只有 `five_hour` 则显示 5 小时窗口，重置时间显示为 `HH:mm重置`。`resets_at` 已过期的窗口视为无效。
+- 没有文件、解析失败或全部窗口无效时，回退为现在的 `今日 104.9M`。
+- 菜单栏弹出菜单里 Claude 行同样使用新的 glance（与侧栏一致）。
+- 不调用任何网络接口，不读取钥匙串或登录凭据。
+
+## 自验
+- 用 `AIUSAGE_CLAUDE_LIMITS_FILE` 造三种文件：完整、只有 five_hour、已过期，以及文件不存在，打印 glance 结果。
+- 渲染默认窗口 PNG（1512×982 可见区域，3 个任务含长标题），确认三行 Token 区和任务区都是单行；写出 PNG 与 `.app` 路径。
+- 用 progress.py 重新 plan 并逐块上报。
+
+## 高危操作约束（派发脚本自动附加，每个任务都适用）
+你有本机、集群和服务器的权限，但本任务只做开发和本地测试。下面这些操作**一律不做**；确实需要时停下，在最终回复里写明要做什么、为什么，由 Claude 决定。
+1. Git：不 commit、push、merge、rebase、reset、stash、checkout/switch 分支、删分支或 tag，不改 git 配置。只改工作区文件。
+2. 删除：不删仓库外的任何文件；仓库内只删本任务明确要删的文件；不用 `rm -rf` 删目录（本任务自己建的临时目录除外）。
+3. 远端数据库：不连 9.36、9130 或任何远端库做写操作（迁移、DDL、INSERT/UPDATE/DELETE、TRUNCATE）。本机测试库（local-db-test 起的临时容器）不受限。
+4. 集群：不执行 kubectl/helm 的 apply、create、delete、patch、edit、scale、rollout、set、label、annotate、drain、cordon，不 exec 进 Pod 改东西；只读的 get/describe/logs 可以。
+5. 服务器：不 SSH 到服务器做写操作、重启服务、改配置、装软件；只读查看可以。
+6. 本机环境：不改 `~/.kube`、`~/.ssh`、`~/.codex`、`~/.claude`（任务目录除外）、shell 配置；不全局安装或升级软件（brew、npm -g、pip 全局）；不删别人的 Docker 容器、镜像、卷，不 `docker system prune`。
+7. 对外：不建 MR/PR、不发消息、不调用会改远端状态的 API（GitLab、IM、监控平台等）。
+8. 密钥：不打印、不写进代码或日志、不提交 token、密码、私钥。
+
+## 进度上报（派发脚本自动附加，每个任务都适用）
+Edward 在菜单栏 App 里看你的实时进度，必须按下面做：
+1. 动手写代码前，先把本任务切成 5–20 块可独立完成的小块（大任务接近 20 块，小任务 5 块左右），每块一句中文短标题，然后执行一次：
+   `python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish plan "第1块标题" "第2块标题" ...`
+2. 开始某块时（可选）：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish start <序号>`；完成某块后立刻：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish done <序号>`（序号从 1 开始）。
+3. 返修时如果已有切块，继续沿用；返修内容需要新增工作就重新 `plan`，已完成的块也写进去后再逐个 `done`。
+4. 只用这个脚本改 progress.json，不手写。脚本失败不影响开发，但要在最终回复里说明。
+
+---
+
+# 返修 5：撤掉 Claude 额度读取
+
+Edward 决定：组长（Claude）不显示剩余额度和重置时间，他自己看。不会配置 statusline 脚本，`claude-rate-limits.json` 永远不会存在。
+
+## 要求
+1. 删除返修 4 第 2 部分新增的 Claude 额度文件读取模块、`AIUSAGE_CLAUDE_LIMITS_FILE` 覆盖和相关 glance 分支，不留死代码。组长的 glance 恢复为 `今日 xxx`（侧栏和菜单一致）。
+2. 返修 4 第 1 部分（全部单行显示、AGY 口径小标记、任务标题单行 + 悬停）保留不动。
+3. README 如果写了 Claude 额度文件的说明，一并删除。
+
+## 自验
+- `grep -rn "claude-rate-limits\|CLAUDE_LIMITS" AIusage README.md` 无结果。
+- 构建产物 `.app` 路径；渲染默认窗口 PNG，确认组长行为 `今日 xxx` 且全部单行；写出 PNG 路径。
+- 用 progress.py 重新 plan 并逐块上报。
+
+## 高危操作约束（派发脚本自动附加，每个任务都适用）
+你有本机、集群和服务器的权限，但本任务只做开发和本地测试。下面这些操作**一律不做**；确实需要时停下，在最终回复里写明要做什么、为什么，由 Claude 决定。
+1. Git：不 commit、push、merge、rebase、reset、stash、checkout/switch 分支、删分支或 tag，不改 git 配置。只改工作区文件。
+2. 删除：不删仓库外的任何文件；仓库内只删本任务明确要删的文件；不用 `rm -rf` 删目录（本任务自己建的临时目录除外）。
+3. 远端数据库：不连 9.36、9130 或任何远端库做写操作（迁移、DDL、INSERT/UPDATE/DELETE、TRUNCATE）。本机测试库（local-db-test 起的临时容器）不受限。
+4. 集群：不执行 kubectl/helm 的 apply、create、delete、patch、edit、scale、rollout、set、label、annotate、drain、cordon，不 exec 进 Pod 改东西；只读的 get/describe/logs 可以。
+5. 服务器：不 SSH 到服务器做写操作、重启服务、改配置、装软件；只读查看可以。
+6. 本机环境：不改 `~/.kube`、`~/.ssh`、`~/.codex`、`~/.claude`（任务目录除外）、shell 配置；不全局安装或升级软件（brew、npm -g、pip 全局）；不删别人的 Docker 容器、镜像、卷，不 `docker system prune`。
+7. 对外：不建 MR/PR、不发消息、不调用会改远端状态的 API（GitLab、IM、监控平台等）。
+8. 密钥：不打印、不写进代码或日志、不提交 token、密码、私钥。
+
+## 进度上报（派发脚本自动附加，每个任务都适用）
+Edward 在菜单栏 App 里看你的实时进度，必须按下面做：
+1. 动手写代码前，先把本任务切成 5–20 块可独立完成的小块（大任务接近 20 块，小任务 5 块左右），每块一句中文短标题，然后执行一次：
+   `python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish plan "第1块标题" "第2块标题" ...`
+2. 开始某块时（可选）：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish start <序号>`；完成某块后立刻：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish done <序号>`（序号从 1 开始）。
+3. 返修时如果已有切块，继续沿用；返修内容需要新增工作就重新 `plan`，已完成的块也写进去后再逐个 `done`。
+4. 只用这个脚本改 progress.json，不手写。脚本失败不影响开发，但要在最终回复里说明。
+
+---
+
+# 返修 6：去掉场景里工位上方的任务气泡
+
+Edward：员工头顶不需要显示任务，右侧侧栏专门看任务。
+
+## 要求
+1. 删除办公室场景里劳工工位上方的任务气泡（如 `AIusa… 17/19`），以及只为它服务的代码（场景读取任务、选最早任务、气泡绘制等），不留死代码。侧栏任务列表不受影响。
+2. 名牌、“协作中/与组长协作”、聊天气泡、打字飞字符保留。
+3. 如果场景不再需要 `TaskProgressStore` 的数据，就把它从场景的依赖里拿掉；任务轮询仍由侧栏和菜单驱动。
+
+## 自验
+- 构建产物 `.app` 路径；渲染默认窗口 PNG（有运行中任务），确认工位上方无任务气泡、侧栏任务正常；写出 PNG 路径。
+- 用 progress.py 重新 plan 并逐块上报。
+
+## 高危操作约束（派发脚本自动附加，每个任务都适用）
+你有本机、集群和服务器的权限，但本任务只做开发和本地测试。下面这些操作**一律不做**；确实需要时停下，在最终回复里写明要做什么、为什么，由 Claude 决定。
+1. Git：不 commit、push、merge、rebase、reset、stash、checkout/switch 分支、删分支或 tag，不改 git 配置。只改工作区文件。
+2. 删除：不删仓库外的任何文件；仓库内只删本任务明确要删的文件；不用 `rm -rf` 删目录（本任务自己建的临时目录除外）。
+3. 远端数据库：不连 9.36、9130 或任何远端库做写操作（迁移、DDL、INSERT/UPDATE/DELETE、TRUNCATE）。本机测试库（local-db-test 起的临时容器）不受限。
+4. 集群：不执行 kubectl/helm 的 apply、create、delete、patch、edit、scale、rollout、set、label、annotate、drain、cordon，不 exec 进 Pod 改东西；只读的 get/describe/logs 可以。
+5. 服务器：不 SSH 到服务器做写操作、重启服务、改配置、装软件；只读查看可以。
+6. 本机环境：不改 `~/.kube`、`~/.ssh`、`~/.codex`、`~/.claude`（任务目录除外）、shell 配置；不全局安装或升级软件（brew、npm -g、pip 全局）；不删别人的 Docker 容器、镜像、卷，不 `docker system prune`。
+7. 对外：不建 MR/PR、不发消息、不调用会改远端状态的 API（GitLab、IM、监控平台等）。
+8. 密钥：不打印、不写进代码或日志、不提交 token、密码、私钥。
+
+## 进度上报（派发脚本自动附加，每个任务都适用）
+Edward 在菜单栏 App 里看你的实时进度，必须按下面做：
+1. 动手写代码前，先把本任务切成 5–20 块可独立完成的小块（大任务接近 20 块，小任务 5 块左右），每块一句中文短标题，然后执行一次：
+   `python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish plan "第1块标题" "第2块标题" ...`
+2. 开始某块时（可选）：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish start <序号>`；完成某块后立刻：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish done <序号>`（序号从 1 开始）。
+3. 返修时如果已有切块，继续沿用；返修内容需要新增工作就重新 `plan`，已完成的块也写进去后再逐个 `done`。
+4. 只用这个脚本改 progress.json，不手写。脚本失败不影响开发，但要在最终回复里说明。
+
+---
+
+# 返修 7：累计 Token 标题行显示三家合计
+
+Edward：“累计 Token”右侧加一个全部的，三个加起来的 Token 数量。
+
+## 要求
+1. 在侧栏“累计 Token”标题这一行的最右边，显示三家累计之和（组长 + 劳工A + 劳工B），格式与各行一致（如 `33.6B`），字号与各行数字相同或略大、加粗，前面可加小号灰字“合计”。仍然单行。
+2. 只把已有数据的家加起来；某家数据缺失（显示“—”）时跳过它，并在合计数字后加 `*`，悬停 `.help` 说明哪几家没有计入。AGY 本身口径不全（不含缓存写/思考），合计的悬停说明里也提一句。
+3. 菜单不变。
+
+## 自验
+- 构建产物 `.app` 路径；渲染默认窗口 PNG，贴出三家数字和合计，确认相加正确；写出 PNG 路径。
+- 用 progress.py 重新 plan 并逐块上报。
+
+## 高危操作约束（派发脚本自动附加，每个任务都适用）
+你有本机、集群和服务器的权限，但本任务只做开发和本地测试。下面这些操作**一律不做**；确实需要时停下，在最终回复里写明要做什么、为什么，由 Claude 决定。
+1. Git：不 commit、push、merge、rebase、reset、stash、checkout/switch 分支、删分支或 tag，不改 git 配置。只改工作区文件。
+2. 删除：不删仓库外的任何文件；仓库内只删本任务明确要删的文件；不用 `rm -rf` 删目录（本任务自己建的临时目录除外）。
+3. 远端数据库：不连 9.36、9130 或任何远端库做写操作（迁移、DDL、INSERT/UPDATE/DELETE、TRUNCATE）。本机测试库（local-db-test 起的临时容器）不受限。
+4. 集群：不执行 kubectl/helm 的 apply、create、delete、patch、edit、scale、rollout、set、label、annotate、drain、cordon，不 exec 进 Pod 改东西；只读的 get/describe/logs 可以。
+5. 服务器：不 SSH 到服务器做写操作、重启服务、改配置、装软件；只读查看可以。
+6. 本机环境：不改 `~/.kube`、`~/.ssh`、`~/.codex`、`~/.claude`（任务目录除外）、shell 配置；不全局安装或升级软件（brew、npm -g、pip 全局）；不删别人的 Docker 容器、镜像、卷，不 `docker system prune`。
+7. 对外：不建 MR/PR、不发消息、不调用会改远端状态的 API（GitLab、IM、监控平台等）。
+8. 密钥：不打印、不写进代码或日志、不提交 token、密码、私钥。
+
+## 进度上报（派发脚本自动附加，每个任务都适用）
+Edward 在菜单栏 App 里看你的实时进度，必须按下面做：
+1. 动手写代码前，先把本任务切成 5–20 块可独立完成的小块（大任务接近 20 块，小任务 5 块左右），每块一句中文短标题，然后执行一次：
+   `python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish plan "第1块标题" "第2块标题" ...`
+2. 开始某块时（可选）：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish start <序号>`；完成某块后立刻：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish done <序号>`（序号从 1 开始）。
+3. 返修时如果已有切块，继续沿用；返修内容需要新增工作就重新 `plan`，已完成的块也写进去后再逐个 `done`。
+4. 只用这个脚本改 progress.json，不手写。脚本失败不影响开发，但要在最终回复里说明。
+
+---
+
+# 返修 8：剩余额度改成劳工头顶的“体力值”
+
+Edward：剩余额度不显示在右上侧了，改到劳工人物头上名称后面，比如 `劳工A(体力值86%)`、`劳工B(体力值90%)`；Claude 不需要显示。
+
+## 要求
+1. 办公室场景里劳工A / 劳工B 头顶名牌改为 `劳工A(体力值86%)`，数值 = 该 agent 当前剩余额度百分比（Codex 用现有额度窗口，AGY 用 headline bucket，与原 glance 同源）。额度未加载或失败时只显示 `劳工A`（不显示括号）。组长名牌保持 `组长`，Edward 不变。
+2. 体力值按剩余量给名牌里的数字着色：≥ 40% 用正常色，15–40% 黄色，< 15% 红色（复用现有绿/黄/红状态色逻辑）。名牌任何姿势（打字、走路、健身、睡觉、闲聊）都跟随显示。名牌变长后注意不要和“协作中”等气泡重叠遮挡。
+3. 右上角“累计 Token”区块：劳工A、劳工B 行去掉 `剩余 xx%`，只保留重置日期小字（`12月9日重置`）和右侧累计数；组长行保留 `今日 xxx`。合计行不变，仍单行。
+4. 菜单栏弹出菜单不变。
+
+## 自验
+- 构建产物 `.app` 路径；渲染默认窗口 PNG（真实额度），确认两名劳工名牌显示体力值、组长无；再用一组覆盖（例如额度 10%）确认红色。写出 PNG 路径。
+- 用 progress.py 重新 plan 并逐块上报。
+
+## 高危操作约束（派发脚本自动附加，每个任务都适用）
+你有本机、集群和服务器的权限，但本任务只做开发和本地测试。下面这些操作**一律不做**；确实需要时停下，在最终回复里写明要做什么、为什么，由 Claude 决定。
+1. Git：不 commit、push、merge、rebase、reset、stash、checkout/switch 分支、删分支或 tag，不改 git 配置。只改工作区文件。
+2. 删除：不删仓库外的任何文件；仓库内只删本任务明确要删的文件；不用 `rm -rf` 删目录（本任务自己建的临时目录除外）。
+3. 远端数据库：不连 9.36、9130 或任何远端库做写操作（迁移、DDL、INSERT/UPDATE/DELETE、TRUNCATE）。本机测试库（local-db-test 起的临时容器）不受限。
+4. 集群：不执行 kubectl/helm 的 apply、create、delete、patch、edit、scale、rollout、set、label、annotate、drain、cordon，不 exec 进 Pod 改东西；只读的 get/describe/logs 可以。
+5. 服务器：不 SSH 到服务器做写操作、重启服务、改配置、装软件；只读查看可以。
+6. 本机环境：不改 `~/.kube`、`~/.ssh`、`~/.codex`、`~/.claude`（任务目录除外）、shell 配置；不全局安装或升级软件（brew、npm -g、pip 全局）；不删别人的 Docker 容器、镜像、卷，不 `docker system prune`。
+7. 对外：不建 MR/PR、不发消息、不调用会改远端状态的 API（GitLab、IM、监控平台等）。
+8. 密钥：不打印、不写进代码或日志、不提交 token、密码、私钥。
+
+## 进度上报（派发脚本自动附加，每个任务都适用）
+Edward 在菜单栏 App 里看你的实时进度，必须按下面做：
+1. 动手写代码前，先把本任务切成 5–20 块可独立完成的小块（大任务接近 20 块，小任务 5 块左右），每块一句中文短标题，然后执行一次：
+   `python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish plan "第1块标题" "第2块标题" ...`
+2. 开始某块时（可选）：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish start <序号>`；完成某块后立刻：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish done <序号>`（序号从 1 开始）。
+3. 返修时如果已有切块，继续沿用；返修内容需要新增工作就重新 `plan`，已完成的块也写进去后再逐个 `done`。
+4. 只用这个脚本改 progress.json，不手写。脚本失败不影响开发，但要在最终回复里说明。
+
+---
+
+# 返修 11：合并下面两项（返修 9 体力 0 睡觉 + 返修 10 菜单人物形象），按顺序都做完
+
+# 返修 9：体力值为 0 时一直睡觉
+
+Edward：体力值 0 的时候就一直睡觉；有体力值时按正常规则干活/休息。
+
+## 要求
+1. 劳工A / 劳工B 的剩余额度（体力值）为 0%（四舍五入后显示为 0%，即剩余 < 0.5%）时，不论最近活动时间如何，一律回宿舍自己的床上睡觉（Zzz），状态栏显示 `没体力了，睡觉中` 一类文案；不参与闲聊、探班、健身。名牌仍显示 `劳工A(体力值0%)`，数字红色。
+2. 体力值恢复（> 0）后立刻回到原有状态规则（工作中就走回工位打字，其余按空闲时长）。
+3. 额度未知（未加载/失败）时按原规则，不当作 0。组长不受影响。
+4. 调试覆盖：`AIUSAGE_OFFICE_OVERRIDE` 支持 `codex_stamina=0` / `agy_stamina=35` 这类覆盖体力值，便于截图。
+
+## 自验
+- 断言：体力 0 + 工作中 → 睡觉；体力 1 + 工作中 → 工位；体力未知 → 原规则。
+- 构建产物 `.app` 路径；渲染 `codex_stamina=0,agy_stamina=10,codex=working,agy=working` 的窗口 PNG，确认劳工A 在床上睡觉、劳工B 在工位且名牌红色；写出 PNG 路径。
+- 用 progress.py 重新 plan 并逐块上报。
+
+# 返修 10：菜单栏图标和菜单行换成办公室人物形象
+
+Edward：菜单栏状态图标和弹出菜单左侧的三个形象现在像宠物，要和办公室看板里的人物形象对应上（组长 / 劳工A / 劳工B 的人类像素形象）。
+
+## 要求
+1. 菜单栏状态图标（`PetPixels.statusBarImage`）里的三个形象换成办公室人物的**头像/半身像**（同一人物的发型、肤色、衣服颜色、眼镜/工牌/马尾等特征，一眼能对上），高度适配菜单栏（约 18pt，@2x 清晰，最近邻缩放）。保留现在的状态表达：工作中有打字/动作动画帧，闲着静止或轻微呼吸，离线变暗。
+2. 弹出菜单（`AgentStatusPanel` 的 agent 行）左侧形象同样换成对应人物半身像，尺寸与现在一致，工作中有动画。
+3. 人物像素数据复用 `AIusage/Office/OfficePeopleArt.swift` 的同一份定义（抽出头像/半身像绘制函数），不要再复制一份，确保以后改人物外观时菜单栏、菜单、办公室三处一致。
+4. `PetPixels.swift` 里不再使用的宠物像素数据删除（若仍被其他地方引用则保留并说明）。
+5. 版本号升到 0.4.2。
+
+## 自验
+- 构建产物 `.app` 路径。
+- 渲染三张 PNG：菜单栏状态图标（工作中 / 闲着 / 离线各一帧，放大 8 倍便于查看）、弹出菜单、默认窗口；确认三处人物一致。写出 PNG 路径。
+- 用 progress.py 重新 plan 并逐块上报。
+
+## 高危操作约束（派发脚本自动附加，每个任务都适用）
+你有本机、集群和服务器的权限，但本任务只做开发和本地测试。下面这些操作**一律不做**；确实需要时停下，在最终回复里写明要做什么、为什么，由 Claude 决定。
+1. Git：不 commit、push、merge、rebase、reset、stash、checkout/switch 分支、删分支或 tag，不改 git 配置。只改工作区文件。
+2. 删除：不删仓库外的任何文件；仓库内只删本任务明确要删的文件；不用 `rm -rf` 删目录（本任务自己建的临时目录除外）。
+3. 远端数据库：不连 9.36、9130 或任何远端库做写操作（迁移、DDL、INSERT/UPDATE/DELETE、TRUNCATE）。本机测试库（local-db-test 起的临时容器）不受限。
+4. 集群：不执行 kubectl/helm 的 apply、create、delete、patch、edit、scale、rollout、set、label、annotate、drain、cordon，不 exec 进 Pod 改东西；只读的 get/describe/logs 可以。
+5. 服务器：不 SSH 到服务器做写操作、重启服务、改配置、装软件；只读查看可以。
+6. 本机环境：不改 `~/.kube`、`~/.ssh`、`~/.codex`、`~/.claude`（任务目录除外）、shell 配置；不全局安装或升级软件（brew、npm -g、pip 全局）；不删别人的 Docker 容器、镜像、卷，不 `docker system prune`。
+7. 对外：不建 MR/PR、不发消息、不调用会改远端状态的 API（GitLab、IM、监控平台等）。
+8. 密钥：不打印、不写进代码或日志、不提交 token、密码、私钥。
+
+## 进度上报（派发脚本自动附加，每个任务都适用）
+Edward 在菜单栏 App 里看你的实时进度，必须按下面做：
+1. 动手写代码前，先把本任务切成 5–20 块可独立完成的小块（大任务接近 20 块，小任务 5 块左右），每块一句中文短标题，然后执行一次：
+   `python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish plan "第1块标题" "第2块标题" ...`
+2. 开始某块时（可选）：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish start <序号>`；完成某块后立刻：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish done <序号>`（序号从 1 开始）。
+3. 返修时如果已有切块，继续沿用；返修内容需要新增工作就重新 `plan`，已完成的块也写进去后再逐个 `done`。
+4. 只用这个脚本改 progress.json，不手写。脚本失败不影响开发，但要在最终回复里说明。
+
+---
+
+# 返修 12：名牌/气泡不要互相避让，允许重叠
+
+## Bug（Edward 实机截图）
+Edward 闲逛走到劳工A 工位旁时，劳工A 的名牌 `劳工A(体力值83%)` 和“与组长协作”气泡被整体往上顶起，离开了劳工A 头顶；Edward 的名牌夹在中间。看起来是名牌/气泡的防重叠排布把别人的标签推走了。
+
+## 要求
+1. 去掉名牌和气泡之间的互相避让：每个人的名牌、状态气泡（协作中/聊天/Zzz 等）始终固定在**自己头顶**的相对位置，不因为别人靠近而移动。两人靠近时标签允许重叠。
+2. 重叠时的层级：按人物的 y 坐标排序绘制（靠下/靠前的人及其标签画在上面），同一人的气泡在自己名牌之上。
+3. 如果当初加避让是为了解决某个固定场景的遮挡（例如上次说的名牌变长后与“协作中”重叠），改为只调整**同一个人自己的**名牌与气泡之间的间距，不影响其他人。
+4. 之前的离屏截图都用静止位置，这次要覆盖“Edward 走过劳工工位”的帧。
+
+## 自验
+- 用 `edward=walk` 加固定时钟，找到 Edward 经过劳工A 工位的那一帧渲染 PNG，确认劳工A 的名牌和气泡仍贴在劳工A 头顶；另渲染一张闲聊帧（多人挤在一起）。写出 PNG 路径和 `.app` 路径。
+- 用 progress.py 重新 plan 并逐块上报。
+
+## 高危操作约束（派发脚本自动附加，每个任务都适用）
+你有本机、集群和服务器的权限，但本任务只做开发和本地测试。下面这些操作**一律不做**；确实需要时停下，在最终回复里写明要做什么、为什么，由 Claude 决定。
+1. Git：不 commit、push、merge、rebase、reset、stash、checkout/switch 分支、删分支或 tag，不改 git 配置。只改工作区文件。
+2. 删除：不删仓库外的任何文件；仓库内只删本任务明确要删的文件；不用 `rm -rf` 删目录（本任务自己建的临时目录除外）。
+3. 远端数据库：不连 9.36、9130 或任何远端库做写操作（迁移、DDL、INSERT/UPDATE/DELETE、TRUNCATE）。本机测试库（local-db-test 起的临时容器）不受限。
+4. 集群：不执行 kubectl/helm 的 apply、create、delete、patch、edit、scale、rollout、set、label、annotate、drain、cordon，不 exec 进 Pod 改东西；只读的 get/describe/logs 可以。
+5. 服务器：不 SSH 到服务器做写操作、重启服务、改配置、装软件；只读查看可以。
+6. 本机环境：不改 `~/.kube`、`~/.ssh`、`~/.codex`、`~/.claude`（任务目录除外）、shell 配置；不全局安装或升级软件（brew、npm -g、pip 全局）；不删别人的 Docker 容器、镜像、卷，不 `docker system prune`。
+7. 对外：不建 MR/PR、不发消息、不调用会改远端状态的 API（GitLab、IM、监控平台等）。
+8. 密钥：不打印、不写进代码或日志、不提交 token、密码、私钥。
+
+## 进度上报（派发脚本自动附加，每个任务都适用）
+Edward 在菜单栏 App 里看你的实时进度，必须按下面做：
+1. 动手写代码前，先把本任务切成 5–20 块可独立完成的小块（大任务接近 20 块，小任务 5 块左右），每块一句中文短标题，然后执行一次：
+   `python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish plan "第1块标题" "第2块标题" ...`
+2. 开始某块时（可选）：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish start <序号>`；完成某块后立刻：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish done <序号>`（序号从 1 开始）。
+3. 返修时如果已有切块，继续沿用；返修内容需要新增工作就重新 `plan`，已完成的块也写进去后再逐个 `done`。
+4. 只用这个脚本改 progress.json，不手写。脚本失败不影响开发，但要在最终回复里说明。
+
+---
+
+# 返修 13：侧栏收窄 + 气泡贴近名牌
+
+Edward 在已安装 0.4.2 上标了两处：
+
+1. **右侧侧栏太宽**：收窄到现在宽度的约 80%（默认 1512×982 屏幕下现在约 408pt，目标约 320–330pt；上限从 480pt 降到 380pt 左右）。省下的宽度给左侧场景，场景随之等比放大。收窄后仍保持单行：累计 Token 行里重置日期/今日 Token 小字可省略截断，名字和数字完整；任务标题省略截断。合计行不换行。
+2. **头顶气泡和名牌之间空隙太大**（例如“与组长协作”和“劳工A(体力值82%)”之间空了一大截）：把同一个人的状态气泡贴近名牌，间距约 2–4 像素（场景像素），整体仍在自己头顶，不和自己的名牌重叠。所有气泡类型（协作中、与组长协作、聊天、探班、正在收尾等）统一用这个间距。与返修 12 的“各自固定、允许和别人重叠”规则保持一致。
+
+## 自验
+- 渲染默认窗口 PNG（1512×982），贴出侧栏实际宽度；确认侧栏单行、场景变大、气泡紧贴名牌。再渲染 Edward 经过劳工工位的帧确认返修 12 未回退。写出 PNG 和 `.app` 路径。
+- 用 progress.py 重新 plan 并逐块上报。
+
+## 高危操作约束（派发脚本自动附加，每个任务都适用）
+你有本机、集群和服务器的权限，但本任务只做开发和本地测试。下面这些操作**一律不做**；确实需要时停下，在最终回复里写明要做什么、为什么，由 Claude 决定。
+1. Git：不 commit、push、merge、rebase、reset、stash、checkout/switch 分支、删分支或 tag，不改 git 配置。只改工作区文件。
+2. 删除：不删仓库外的任何文件；仓库内只删本任务明确要删的文件；不用 `rm -rf` 删目录（本任务自己建的临时目录除外）。
+3. 远端数据库：不连 9.36、9130 或任何远端库做写操作（迁移、DDL、INSERT/UPDATE/DELETE、TRUNCATE）。本机测试库（local-db-test 起的临时容器）不受限。
+4. 集群：不执行 kubectl/helm 的 apply、create、delete、patch、edit、scale、rollout、set、label、annotate、drain、cordon，不 exec 进 Pod 改东西；只读的 get/describe/logs 可以。
+5. 服务器：不 SSH 到服务器做写操作、重启服务、改配置、装软件；只读查看可以。
+6. 本机环境：不改 `~/.kube`、`~/.ssh`、`~/.codex`、`~/.claude`（任务目录除外）、shell 配置；不全局安装或升级软件（brew、npm -g、pip 全局）；不删别人的 Docker 容器、镜像、卷，不 `docker system prune`。
+7. 对外：不建 MR/PR、不发消息、不调用会改远端状态的 API（GitLab、IM、监控平台等）。
+8. 密钥：不打印、不写进代码或日志、不提交 token、密码、私钥。
+
+## 进度上报（派发脚本自动附加，每个任务都适用）
+Edward 在菜单栏 App 里看你的实时进度，必须按下面做：
+1. 动手写代码前，先把本任务切成 5–20 块可独立完成的小块（大任务接近 20 块，小任务 5 块左右），每块一句中文短标题，然后执行一次：
+   `python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish plan "第1块标题" "第2块标题" ...`
+2. 开始某块时（可选）：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish start <序号>`；完成某块后立刻：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish done <序号>`（序号从 1 开始）。
+3. 返修时如果已有切块，继续沿用；返修内容需要新增工作就重新 `plan`，已完成的块也写进去后再逐个 `done`。
+4. 只用这个脚本改 progress.json，不手写。脚本失败不影响开发，但要在最终回复里说明。
+
+---
+
+# 返修 14：绘制层级——人物永远在名牌之上，名牌按身份排序
+
+Edward：人物的层级一定是最高的，人物形象可以遮挡名字，名字不能挡住人物；名字之间的遮挡顺序：Edward 最高，组长其次，劳工A 再次，劳工B 最低。
+
+## 要求
+1. 绘制分层（从下到上）：房间与家具 → **所有人的名牌和气泡层** → **所有人物形象层**（人物之间仍按 y 坐标前后排序）。任何人物都盖在任何名牌/气泡之上。
+   - 打字飞出的字符、Zzz 等属于人物身上的效果，可以跟随人物层。
+2. 名牌/气泡层内部的顺序固定按身份：劳工B（最下）→ 劳工A → 组长 → Edward（最上），不再按 y 坐标。同一个人的气泡在自己名牌之上。
+3. 不改变返修 12/13 的规则：标签固定在自己头顶、允许互相重叠、气泡与名牌间距 3 像素。
+
+## 自验
+- 渲染 Edward 经过劳工A 工位帧、四人大厅闲聊帧，确认：人物盖住别人的名牌；名牌重叠处 Edward > 组长 > 劳工A > 劳工B。写出 PNG 和 `.app` 路径。
+- 用 progress.py 重新 plan 并逐块上报。
+
+## 高危操作约束（派发脚本自动附加，每个任务都适用）
+你有本机、集群和服务器的权限，但本任务只做开发和本地测试。下面这些操作**一律不做**；确实需要时停下，在最终回复里写明要做什么、为什么，由 Claude 决定。
+1. Git：不 commit、push、merge、rebase、reset、stash、checkout/switch 分支、删分支或 tag，不改 git 配置。只改工作区文件。
+2. 删除：不删仓库外的任何文件；仓库内只删本任务明确要删的文件；不用 `rm -rf` 删目录（本任务自己建的临时目录除外）。
+3. 远端数据库：不连 9.36、9130 或任何远端库做写操作（迁移、DDL、INSERT/UPDATE/DELETE、TRUNCATE）。本机测试库（local-db-test 起的临时容器）不受限。
+4. 集群：不执行 kubectl/helm 的 apply、create、delete、patch、edit、scale、rollout、set、label、annotate、drain、cordon，不 exec 进 Pod 改东西；只读的 get/describe/logs 可以。
+5. 服务器：不 SSH 到服务器做写操作、重启服务、改配置、装软件；只读查看可以。
+6. 本机环境：不改 `~/.kube`、`~/.ssh`、`~/.codex`、`~/.claude`（任务目录除外）、shell 配置；不全局安装或升级软件（brew、npm -g、pip 全局）；不删别人的 Docker 容器、镜像、卷，不 `docker system prune`。
+7. 对外：不建 MR/PR、不发消息、不调用会改远端状态的 API（GitLab、IM、监控平台等）。
+8. 密钥：不打印、不写进代码或日志、不提交 token、密码、私钥。
+
+## 进度上报（派发脚本自动附加，每个任务都适用）
+Edward 在菜单栏 App 里看你的实时进度，必须按下面做：
+1. 动手写代码前，先把本任务切成 5–20 块可独立完成的小块（大任务接近 20 块，小任务 5 块左右），每块一句中文短标题，然后执行一次：
+   `python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish plan "第1块标题" "第2块标题" ...`
+2. 开始某块时（可选）：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish start <序号>`；完成某块后立刻：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish done <序号>`（序号从 1 开始）。
+3. 返修时如果已有切块，继续沿用；返修内容需要新增工作就重新 `plan`，已完成的块也写进去后再逐个 `done`。
+4. 只用这个脚本改 progress.json，不手写。脚本失败不影响开发，但要在最终回复里说明。
+
+---
+
+# 返修 15：Zzz 恢复原来的上飘动画
+
+Edward：Zzz 怎么没有动效了？谁让改成固定头顶的，改回去。
+
+## 原因
+返修 13 要求“所有气泡统一贴近名牌”，Zzz 被当成气泡处理，变成 `bubble("Zzz", above: namePoint, ...)` 固定在名牌上方、没有动画。Zzz 不是气泡，是睡觉人物身上的动效。
+
+## 要求
+1. 恢复提交 `f8bc855` 里 `OfficeActors.swift` 的原实现：睡觉时在人物头侧画 `Zzz`，按 `tick + person.beatOffset` 循环向上飘（`rise = (tick + beatOffset) % 23 / 3`，`x: point.x + 15, y: point.y - 18 - rise`，6 号字，颜色 0xCAD0F0），不带气泡底框。
+2. Zzz 归属人物层（随返修 14 的分层：在名牌/气泡层之上，跟随人物）。
+3. 返修 13 的“气泡贴近名牌 3 像素”只适用于真正的文字气泡（协作中、与组长协作、聊天、探班、正在收尾等），不包括 Zzz、打字飞字符等人物动效。检查其他人物动效（打字飞字符、健身、看手机等）是否也被误改成静态，如有一并恢复原动画。
+4. 不改动名牌本身的位置规则。
+
+## 自验
+- 用固定时钟渲染睡觉人物连续 3 帧（不同 tick），确认 Zzz 位置逐帧上移、无底框；写出 PNG 和 `.app` 路径。
+- 用 progress.py 重新 plan 并逐块上报。
+
+## 高危操作约束（派发脚本自动附加，每个任务都适用）
+你有本机、集群和服务器的权限，但本任务只做开发和本地测试。下面这些操作**一律不做**；确实需要时停下，在最终回复里写明要做什么、为什么，由 Claude 决定。
+1. Git：不 commit、push、merge、rebase、reset、stash、checkout/switch 分支、删分支或 tag，不改 git 配置。只改工作区文件。
+2. 删除：不删仓库外的任何文件；仓库内只删本任务明确要删的文件；不用 `rm -rf` 删目录（本任务自己建的临时目录除外）。
+3. 远端数据库：不连 9.36、9130 或任何远端库做写操作（迁移、DDL、INSERT/UPDATE/DELETE、TRUNCATE）。本机测试库（local-db-test 起的临时容器）不受限。
+4. 集群：不执行 kubectl/helm 的 apply、create、delete、patch、edit、scale、rollout、set、label、annotate、drain、cordon，不 exec 进 Pod 改东西；只读的 get/describe/logs 可以。
+5. 服务器：不 SSH 到服务器做写操作、重启服务、改配置、装软件；只读查看可以。
+6. 本机环境：不改 `~/.kube`、`~/.ssh`、`~/.codex`、`~/.claude`（任务目录除外）、shell 配置；不全局安装或升级软件（brew、npm -g、pip 全局）；不删别人的 Docker 容器、镜像、卷，不 `docker system prune`。
+7. 对外：不建 MR/PR、不发消息、不调用会改远端状态的 API（GitLab、IM、监控平台等）。
+8. 密钥：不打印、不写进代码或日志、不提交 token、密码、私钥。
+
+## 进度上报（派发脚本自动附加，每个任务都适用）
+Edward 在菜单栏 App 里看你的实时进度，必须按下面做：
+1. 动手写代码前，先把本任务切成 5–20 块可独立完成的小块（大任务接近 20 块，小任务 5 块左右），每块一句中文短标题，然后执行一次：
+   `python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish plan "第1块标题" "第2块标题" ...`
+2. 开始某块时（可选）：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish start <序号>`；完成某块后立刻：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/05-window-layout-polish done <序号>`（序号从 1 开始）。
+3. 返修时如果已有切块，继续沿用；返修内容需要新增工作就重新 `plan`，已完成的块也写进去后再逐个 `done`。
+4. 只用这个脚本改 progress.json，不手写。脚本失败不影响开发，但要在最终回复里说明。
