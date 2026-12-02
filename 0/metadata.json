@@ -1,0 +1,46 @@
+{
+  "cli_version": "0.12.2",
+  "checkpoint_id": "01M8V4BFTXZAAQH3CT76MMTZK2",
+  "session_id": "01a23638-d592-7073-909b-a33c6768231c",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-02T10:21:10.960683Z",
+  "branch": "main",
+  "checkpoints_count": 2,
+  "save_step_count": 2,
+  "files_touched": [
+    "AIusage/App/AppState.swift",
+    "AIusage/Office/CompanyOfficeView.swift",
+    "AIusage/Office/OfficeActors.swift",
+    "AIusage/Office/OfficeEdwardRoutine.swift",
+    "AIusage/Office/OfficeFloor.swift"
+  ],
+  "agent": "Codex",
+  "model": "gpt-6.2-sol",
+  "turn_id": "b9a5ea126479",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 173773,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 3003392,
+    "output_tokens": 24442,
+    "api_call_count": 40,
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 6225,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 6225,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 2
+  }
+}
