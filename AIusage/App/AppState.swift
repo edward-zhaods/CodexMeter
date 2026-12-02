@@ -685,10 +685,16 @@ final class AppState: ObservableObject {
         }
     }
 
-    func officeStamina(for kind: PetKind) -> Double? {
-        if kind == .codex, connectionStatus != .online { return nil }
-        if kind == .gemini, case .failed = agySyncState { return nil }
-        guard let remaining = workerQuotaWindow(for: kind)?.remainingPercent, remaining.isFinite else { return nil }
+    func officeStamina(for kind: PetKind, at date: Date = .now) -> Double? {
+        let fetchedAt: Date?
+        switch kind {
+        case .codex: fetchedAt = lastSyncDate
+        case .gemini: fetchedAt = agyUsage?.fetchedAt
+        case .claude, .cursor: return nil
+        }
+        guard let fetchedAt, date.timeIntervalSince(fetchedAt) <= 6 * 3_600,
+              let remaining = workerQuotaWindow(for: kind)?.remainingPercent, remaining.isFinite
+        else { return nil }
         return remaining
     }
 

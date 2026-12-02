@@ -155,7 +155,7 @@ struct OfficeActor {
         case .phone: pose = .phone
         case .resting: pose = .resting
         case .walking: pose = .walking
-        case .standing, .inspecting, .waitingForGym, .chatting: pose = .standing
+        case .standing, .inspecting, .waitingForGym, .chatting, .talkingToLeader: pose = .standing
         case .exercising(let equipment): pose = equipment == .weights ? .lifting : .running
         }
     }

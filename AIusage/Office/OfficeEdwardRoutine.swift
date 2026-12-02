@@ -1,12 +1,15 @@
 import CoreGraphics
 import Foundation
 
-enum OfficeEdwardActivity: String, CaseIterable {
-    case phone, sofa, walk, gym
+enum OfficeEdwardActivity: String {
+    case phone, sofa, walk, gym, talk
+
+    static let rotation: [Self] = [.phone, .sofa, .walk, .gym]
 }
 
-enum OfficeEdwardAction {
+enum OfficeEdwardAction: Equatable {
     case phone, resting, walking, standing, inspecting(PetKind), exercising(OfficeGymEquipment), waitingForGym, chatting
+    case talkingToLeader
 
     var title: String {
         switch self {
@@ -17,6 +20,7 @@ enum OfficeEdwardAction {
         case .exercising: return "在健身"
         case .waitingForGym: return "在等健身器材"
         case .chatting: return "在闲聊"
+        case .talkingToLeader: return "在和组长谈话"
         }
     }
 }
@@ -62,12 +66,13 @@ struct OfficeEdwardRoutine {
     private var chatWalk: OfficeWalk?
     private var lastJoinedChat: Date?
 
-    init(at date: Date, override: OfficeEdwardActivity?, reservedGym: Set<OfficeGymEquipment>,
+    init(at date: Date, override: OfficeEdwardActivity?, reservedGym: Set<OfficeGymEquipment>, leaderAtDesk: Bool,
          seed: UInt64 = 0xED_0F_F1_CE) {
         self.override = override
         var random = OfficeRandom(seed: seed)
         visit = Self.makeVisit(override ?? .phone, from: nil, at: date,
-                               fixed: override != nil, reservedGym: reservedGym, random: &random)
+                               fixed: override != nil, reservedGym: reservedGym,
+                               leaderAtDesk: leaderAtDesk, random: &random)
         self.random = random
     }
 
@@ -78,12 +83,26 @@ struct OfficeEdwardRoutine {
     }
 
     /// Returns true when a new route or visit needs to be stored by the view.
-    mutating func advance(at date: Date, reservedGym: Set<OfficeGymEquipment>, chat: OfficeChat?) -> Bool {
+    mutating func advance(at date: Date, reservedGym: Set<OfficeGymEquipment>, chat: OfficeChat?,
+                          leaderAtDesk: Bool) -> Bool {
+        if visit.activity == .talk {
+            let target = visit.stops[0]
+            guard leaderAtDesk != (target.action == .talkingToLeader) else { return false }
+            let stop = Self.conversationStop(from: target.walk.pose(at: date), at: date, leaderAtDesk: leaderAtDesk)
+            visit = Visit(activity: .talk, stops: [stop], endsAt: nil)
+            return true
+        }
+
         if let chatWalk {
             guard chat == nil else { return false }
             self.chatWalk = nil
             let target = visit.stop(at: date)
-            let stop = Self.approach(target.walk.destination, action: target.action, from: chatWalk.pose(at: date), at: date)
+            let origin = chatWalk.pose(at: date)
+            if target.action == .talkingToLeader {
+                resumeRoaming(from: origin, at: date)
+                return true
+            }
+            let stop = Self.approach(target.walk.destination, action: target.action, from: origin, at: date)
             let end = max(visit.endsAt ?? date, stop.walk.arrival.addingTimeInterval(2))
             visit = Visit(activity: .walk, stops: [stop], endsAt: end)
             return true
@@ -94,14 +113,22 @@ struct OfficeEdwardRoutine {
             let origin = visit.pose(at: deadline).motion
             let activity = override ?? nextActivity()
             visit = Self.makeVisit(activity, from: origin, at: deadline,
-                                   fixed: override != nil, reservedGym: reservedGym, random: &random)
+                                   fixed: override != nil, reservedGym: reservedGym,
+                                   leaderAtDesk: leaderAtDesk, random: &random)
             changed = true
         }
 
-        if visit.activity == .walk, let chat, chat.edwardMayJoin, lastJoinedChat != chat.start {
-            chatWalk = Self.approach(.chat(nil), action: .chatting, from: visit.pose(at: date).motion, at: date).walk
-            lastJoinedChat = chat.start
-            return true
+        if visit.activity == .walk {
+            if visit.stop(at: date).action == .talkingToLeader {
+                if leaderAtDesk { return changed }
+                resumeRoaming(from: visit.pose(at: date).motion, at: date)
+                return true
+            }
+            if let chat, chat.edwardMayJoin, lastJoinedChat != chat.start {
+                chatWalk = Self.approach(.chat(nil), action: .chatting, from: visit.pose(at: date).motion, at: date).walk
+                lastJoinedChat = chat.start
+                return true
+            }
         }
 
         guard visit.activity == .gym else { return changed }
@@ -120,14 +147,14 @@ struct OfficeEdwardRoutine {
     }
 
     private mutating func nextActivity() -> OfficeEdwardActivity {
-        if remaining.isEmpty { remaining = OfficeEdwardActivity.allCases }
+        if remaining.isEmpty { remaining = OfficeEdwardActivity.rotation }
         let choices = remaining.indices.filter { remaining[$0] != visit.activity }
         return remaining.remove(at: choices[random.next(in: 0...(choices.count - 1))])
     }
 
     private static func makeVisit(
         _ activity: OfficeEdwardActivity, from origin: OfficeWalkPose?, at date: Date,
-        fixed: Bool, reservedGym: Set<OfficeGymEquipment>, random: inout OfficeRandom
+        fixed: Bool, reservedGym: Set<OfficeGymEquipment>, leaderAtDesk: Bool, random: inout OfficeRandom
     ) -> Visit {
         let duration = TimeInterval(random.next(in: 30...120))
         let stop: Stop
@@ -139,12 +166,19 @@ struct OfficeEdwardRoutine {
             stop = approach(.bossSofa, action: action, from: origin, at: date)
         case .gym:
             stop = gymStop(from: origin, at: date, reservedGym: reservedGym, random: &random)
+        case .talk:
+            stop = conversationStop(from: origin, at: date, leaderAtDesk: leaderAtDesk)
         case .walk:
             let start = origin ?? OfficeWalkPose(point: OfficeStation.corridor(72).point)
-            return roam(from: start, at: date, duration: duration, random: &random)
+            return roam(from: start, at: date, duration: duration, leaderAtDesk: leaderAtDesk, random: &random)
         }
         let deadline = fixed ? nil : stop.walk.arrival.addingTimeInterval(duration)
         return Visit(activity: activity, stops: [stop], endsAt: deadline)
+    }
+
+    private static func conversationStop(from origin: OfficeWalkPose?, at date: Date, leaderAtDesk: Bool) -> Stop {
+        let station: OfficeStation = leaderAtDesk ? .leaderConversation : .bossChair
+        return approach(station, action: leaderAtDesk ? .talkingToLeader : .phone, from: origin, at: date)
     }
 
     private static func gymStop(
@@ -159,16 +193,30 @@ struct OfficeEdwardRoutine {
         return approach(.gym(equipment), action: .exercising(equipment), from: origin, at: date)
     }
 
+    private mutating func resumeRoaming(from origin: OfficeWalkPose, at date: Date) {
+        let remainingDuration = max(0, visit.endsAt?.timeIntervalSince(date) ?? 0)
+        visit = Self.roam(from: origin, at: date, duration: remainingDuration, leaderAtDesk: false, random: &random)
+    }
+
     private static func roam(
-        from origin: OfficeWalkPose, at date: Date, duration: TimeInterval, random: inout OfficeRandom
+        from origin: OfficeWalkPose, at date: Date, duration: TimeInterval, leaderAtDesk: Bool,
+        random: inout OfficeRandom
     ) -> Visit {
         let first = randomStop(corridorStops.map(OfficeStation.corridor), excluding: origin.point, random: &random)
         var stop = approach(first, action: .standing, from: origin, at: date)
-        let deadline = stop.walk.arrival.addingTimeInterval(duration)
+        var deadline = stop.walk.arrival.addingTimeInterval(duration)
         var stops: [Stop] = []
+        var mayTalk = leaderAtDesk
         var index = 0
         while true {
-            let dwell = random.next(in: 1...3) + (stop.walk.destination.isInspection ? 3 : 0)
+            let dwell: Int
+            if stop.action == .talkingToLeader {
+                dwell = random.next(in: 20...40)
+                // Give a late conversation its full dwell before the next activity.
+                deadline = max(deadline, stop.walk.arrival.addingTimeInterval(TimeInterval(dwell)))
+            } else {
+                dwell = random.next(in: 1...3) + (stop.walk.destination.isInspection ? 3 : 0)
+            }
             let departure = min(deadline, stop.walk.arrival.addingTimeInterval(TimeInterval(dwell)))
             stop.departure = departure
             stops.append(stop)
@@ -182,9 +230,16 @@ struct OfficeEdwardRoutine {
                 station = randomStop(hallStops.map(OfficeStation.hallPoint), excluding: point, random: &random)
                 action = .standing
             case 1 where random.next(in: 0...2) == 0:
-                let worker: PetKind = random.next(in: 0...1) == 0 ? .codex : .gemini
-                station = .inspection(worker)
-                action = .inspecting(worker)
+                switch random.next(in: 0...(mayTalk ? 2 : 1)) {
+                case 2:
+                    station = .leaderConversation
+                    action = .talkingToLeader
+                    mayTalk = false
+                case let workerIndex:
+                    let worker: PetKind = workerIndex == 0 ? .codex : .gemini
+                    station = .inspection(worker)
+                    action = .inspecting(worker)
+                }
             case 1, 2:
                 station = randomStop(hallStops.map(OfficeStation.hallPoint), excluding: point, random: &random)
                 action = .standing
@@ -195,7 +250,11 @@ struct OfficeEdwardRoutine {
             let origin = stop.walk.pose(at: departure)
             let next = approach(station, action: action, from: origin, at: departure)
             if next.walk.arrival >= deadline {
-                stops[stops.count - 1].departure = deadline
+                if stop.action == .talkingToLeader {
+                    deadline = departure
+                } else {
+                    stops[stops.count - 1].departure = deadline
+                }
                 break
             }
             stop = next

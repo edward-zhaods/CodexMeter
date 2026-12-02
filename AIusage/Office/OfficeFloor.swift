@@ -63,7 +63,7 @@ enum OfficeGymEquipment: CaseIterable, Hashable {
 }
 
 enum OfficeStation: Equatable {
-    case leaderDesk, codexDesk, agyDesk
+    case leaderDesk, leaderConversation, codexDesk, agyDesk
     case sofa(PetKind), gym(OfficeGymEquipment), bed(PetKind)
     case bossChair, bossSofa, corridor(CGFloat), hallPoint(CGPoint), inspection(PetKind), gymEntrance
     case visit(host: PetKind, visitor: PetKind), chat(PetKind?)
@@ -71,7 +71,7 @@ enum OfficeStation: Equatable {
     var room: OfficeRoom? {
         switch self {
         case .bossChair, .bossSofa: return .boss
-        case .leaderDesk: return .leader
+        case .leaderDesk, .leaderConversation: return .leader
         case .codexDesk, .agyDesk, .sofa, .hallPoint, .inspection, .chat: return .hall
         case .visit(let host, _): return OfficeFloor.desk(for: host).room
         case .gym, .gymEntrance: return .gym
@@ -82,7 +82,9 @@ enum OfficeStation: Equatable {
 
     var point: CGPoint {
         switch self {
-        case .leaderDesk: return CGPoint(x: 229, y: 82)
+        // Leave the space below the desk clear for Edward's overhead labels.
+        case .leaderDesk: return CGPoint(x: 229, y: 74)
+        case .leaderConversation: return CGPoint(x: 229, y: 124)
         case .codexDesk: return CGPoint(x: 222, y: 215)
         case .agyDesk: return CGPoint(x: 298, y: 215)
         case .sofa(let kind): return CGPoint(x: 356 + 20 * lane(for: kind), y: 213)

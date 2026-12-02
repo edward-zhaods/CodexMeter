@@ -9,21 +9,21 @@ struct CompanyOfficeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let stamina = PetKind.active.reduce(into: [PetKind: Double]()) { values, kind in
-            values[kind] = appState.officeStamina(for: kind)
-        }
         if reduceMotion {
             TimelineView(.periodic(from: .now, by: 1)) { timeline in
-                scene(at: timeline.date, stamina: stamina)
+                scene(at: timeline.date)
             }
         } else {
             TimelineView(.animation(minimumInterval: 0.1)) { timeline in
-                scene(at: timeline.date, stamina: stamina)
+                scene(at: timeline.date)
             }
         }
     }
 
-    private func scene(at date: Date, stamina: [PetKind: Double]) -> some View {
+    private func scene(at date: Date) -> some View {
+        let stamina = PetKind.active.reduce(into: [PetKind: Double]()) { values, kind in
+            values[kind] = appState.officeStamina(for: kind, at: date)
+        }
         let overrides = OfficeOverrides.environment
         let roster = OfficeRoster(
             snapshot: appState.petActivity,
@@ -33,8 +33,15 @@ struct CompanyOfficeView: View {
             now: date
         )
         let reservedGym = reservedGym(for: roster, at: date)
-        var schedule = edwardRoutine ?? OfficeEdwardRoutine(at: date, override: overrides.edward, reservedGym: reservedGym)
-        let advanced = schedule.advance(at: date, reservedGym: reservedGym, chat: roster.chat)
+        let leaderAtDesk = roster.employees.contains { employee in
+            guard employee.kind == .claude, employee.station == .leaderDesk else { return false }
+            let motion = employee.pose(at: date, walk: walks[.claude], reduceMotion: reduceMotion)
+            return !motion.walking && motion.point == employee.station.point
+        }
+        var schedule = edwardRoutine ?? OfficeEdwardRoutine(
+            at: date, override: overrides.edward, reservedGym: reservedGym, leaderAtDesk: leaderAtDesk
+        )
+        let advanced = schedule.advance(at: date, reservedGym: reservedGym, chat: roster.chat, leaderAtDesk: leaderAtDesk)
         let nextSchedule = schedule
         return OfficeScene(
             roster: roster, date: date, walks: walks,
@@ -83,6 +90,23 @@ struct CompanyOfficeView: View {
     }
 }
 
+private extension OfficeEmployee {
+    func pose(at date: Date, walk: OfficeWalk?, reduceMotion: Bool) -> OfficeWalkPose {
+        let destination = station
+        let animate = switch destination {
+        case .gym: true
+        default: !reduceMotion
+        }
+        guard let walk, animate else { return OfficeWalkPose(point: destination.point) }
+        if activity == .working, walk.destination != destination, walk.destination != .bed(kind) {
+            return OfficeWalkPose(point: destination.point)
+        }
+        var pose = walk.pose(at: date)
+        pose.walking = pose.walking || walk.destination != destination
+        return pose
+    }
+}
+
 struct OfficeScene: View {
     private static let statusHeight: CGFloat = 48
     private static let spacing: CGFloat = 8
@@ -120,7 +144,9 @@ struct OfficeScene: View {
                 drawRoomLabels(ink)
                 let actors = OfficeActors(ink: ink, tick: tick)
 
-                let occupants = roster.employees.map { ($0, pose(for: $0)) }
+                let occupants = roster.employees.map { employee in
+                    (employee, employee.pose(at: date, walk: walks[employee.kind], reduceMotion: reduceMotion))
+                }
                 let settled = Set(occupants.compactMap { employee, pose in pose.walking ? nil : employee.kind })
                 let cast = occupants.map { OfficeActor($0.0, motion: $0.1) } + [OfficeActor(edward)]
                 actors.draw(cast, speech: speechLines(settled: settled, tick: tick))
@@ -129,25 +155,6 @@ struct OfficeScene: View {
         .frame(width: size.width * scale, height: size.height * scale)
         .overlay(Rectangle().strokeBorder(OfficeInk.color(0x333B51), lineWidth: 1))
         .accessibilityLabel("像素办公室，Edward\(edward.action.title)")
-    }
-
-    private func pose(for employee: OfficeEmployee) -> OfficeWalkPose {
-        guard let walk = walks[employee.kind],
-              !reduceMotion || isAtGym(employee) else {
-            return OfficeWalkPose(point: employee.station.point)
-        }
-        if employee.activity == .working, walk.destination != employee.station,
-           walk.destination != .bed(employee.kind) {
-            return OfficeWalkPose(point: employee.station.point)
-        }
-        var pose = walk.pose(at: date)
-        pose.walking = pose.walking || walk.destination != employee.station
-        return pose
-    }
-
-    private func isAtGym(_ employee: OfficeEmployee) -> Bool {
-        if case .gym = employee.station { return true }
-        return false
     }
 
     private func speechLines(settled: Set<PetKind>, tick: Int) -> [OfficePerson: (text: String, accent: Color)] {
@@ -192,6 +199,10 @@ struct OfficeScene: View {
                 lines[person] = (dialogue[turn % dialogue.count], accent)
             }
         }
+        if edward.action == .talkingToLeader {
+            lines[.edward] = ("谈话中", edwardAccent)
+            lines[.employee(.claude)] = ("谈话中", PetKind.claude.accent)
+        }
         return lines
     }
 
@@ -229,12 +240,14 @@ struct OfficeScene: View {
 
     private func status(for employee: OfficeEmployee) -> some View {
         let role = Text(employee.name + "：").foregroundStyle(employee.kind.accent)
+        let status = employee.kind == .claude && edward.action == .talkingToLeader
+            ? employee.status + " · 谈话中" : employee.status
         return HStack(spacing: 6) {
             Rectangle()
                 .fill(employee.kind.accent)
                 .frame(width: 5, height: 5)
                 .accessibilityHidden(true)
-            Text("\(role)\(employee.status)")
+            Text("\(role)\(status)")
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
         }
