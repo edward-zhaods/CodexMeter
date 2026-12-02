@@ -3,7 +3,7 @@
   "checkpoint_id": "01M8TZ14F98RHVZ7GE40D67YJA",
   "strategy": "manual-commit",
   "branch": "feat/task-progress",
-  "checkpoints_count": 7,
+  "checkpoints_count": 17,
   "files_touched": [
     "AIusage.xcodeproj/project.pbxproj",
     "AIusage/Agy/AgyTokenScanner.swift",
@@ -55,26 +55,39 @@
       "compact_transcript": "/3/transcript.jsonl",
       "content_hash": "/3/content_hash.txt",
       "prompt": "/3/prompt.txt"
+    },
+    {
+      "metadata": "/4/metadata.json",
+      "transcript": "/4/full.jsonl",
+      "compact_transcript": "/4/transcript.jsonl",
+      "content_hash": "/4/content_hash.txt",
+      "prompt": "/4/prompt.txt"
     }
   ],
   "token_usage": {
-    "input_tokens": 881673,
-    "cache_creation_tokens": 0,
-    "cache_read_tokens": 20320000,
-    "output_tokens": 170959,
-    "api_call_count": 196,
-    "subagent_tokens_complete": true
+    "input_tokens": 881911,
+    "cache_creation_tokens": 128228,
+    "cache_read_tokens": 39020712,
+    "output_tokens": 222737,
+    "api_call_count": 287,
+    "subagent_tokens": {
+      "input_tokens": 8,
+      "cache_creation_tokens": 53238,
+      "cache_read_tokens": 60028,
+      "output_tokens": 3604,
+      "api_call_count": 4
+    }
   },
   "redaction": {
-    "replacements": 79185,
+    "replacements": 79275,
     "layers": {
       "betterleaks": 0,
       "connection_string": 0,
       "credential_key": 0,
       "credential_value": 0,
       "credentialed_uri": 0,
-      "entropy": 79185,
-      "key_context": 0,
+      "entropy": 79258,
+      "key_context": 17,
       "provider_token": 0,
       "shell_stdin": 0
     }
