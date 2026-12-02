@@ -49,13 +49,12 @@ final class TaskProgressStore {
 
 struct TaskProgressSection: View {
     let tasks: [TaskProgress]
-    var titleLineLimit = 1
     private let visibleLimit = 10
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(tasks.prefix(visibleLimit)) { task in
-                TaskProgressRow(task: task, titleLineLimit: titleLineLimit)
+                TaskProgressRow(task: task)
             }
 
             if tasks.count > visibleLimit {
@@ -71,7 +70,6 @@ struct TaskProgressSection: View {
 
 private struct TaskProgressRow: View {
     let task: TaskProgress
-    let titleLineLimit: Int
 
     private var accent: Color {
         task.agent == .codex ? PetKind.codex.accent : PetKind.gemini.accent
@@ -99,10 +97,11 @@ private struct TaskProgressRow: View {
                 Text(task.title)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(PetPalette.text)
-                    .lineLimit(titleLineLimit)
+                    .lineLimit(1)
                     .truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .help(task.title)
 
                 Text(task.summary)
                     .font(.system(size: 11, weight: .medium, design: .rounded))
@@ -128,6 +127,8 @@ private struct TaskProgressRow: View {
                     .font(.system(size: 10))
                     .foregroundStyle(PetPalette.muted)
                     .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(current)
             }
         }
         .accessibilityElement(children: .combine)

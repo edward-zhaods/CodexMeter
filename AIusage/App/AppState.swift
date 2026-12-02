@@ -651,9 +651,10 @@ final class AppState: ObservableObject {
 
     func quotaGlance(for kind: PetKind) -> PetQuotaGlance {
         switch kind {
-        case .codex:
-            guard let window = fiveHourWindow ?? weeklyWindow else {
-                return PetQuotaGlance(primary: codexGlanceWaiting, secondary: nil)
+        case .codex, .gemini:
+            guard let window = workerQuotaWindow(for: kind) else {
+                let waiting = kind == .codex ? codexGlanceWaiting : geminiGlanceWaiting
+                return PetQuotaGlance(primary: waiting, secondary: nil)
             }
             return glance(percent: window.remainingPercentText, date: window.resetDate)
         case .cursor:
@@ -661,11 +662,6 @@ final class AppState: ObservableObject {
                 return PetQuotaGlance(primary: cursorGlanceWaiting, secondary: nil)
             }
             return glance(percent: plan.remainingPercentText, date: plan.cycleEnd)
-        case .gemini:
-            guard let bucket = agyUsage?.headline else {
-                return PetQuotaGlance(primary: geminiGlanceWaiting, secondary: nil)
-            }
-            return glance(percent: bucket.window.remainingPercentText, date: bucket.resetDate)
         case .claude:
             guard let usage = claudeUsage else {
                 let failed: Bool
@@ -679,6 +675,21 @@ final class AppState: ObservableObject {
             let today = compactTokenText(usage.totals(in: .today).total)
             return PetQuotaGlance(primary: "今日 \(today)", secondary: nil)
         }
+    }
+
+    private func workerQuotaWindow(for kind: PetKind) -> QuotaWindowViewModel? {
+        switch kind {
+        case .codex: return fiveHourWindow ?? weeklyWindow
+        case .gemini: return agyUsage?.headline?.window
+        case .claude, .cursor: return nil
+        }
+    }
+
+    func officeStamina(for kind: PetKind) -> Double? {
+        if kind == .codex, connectionStatus != .online { return nil }
+        if kind == .gemini, case .failed = agySyncState { return nil }
+        guard let remaining = workerQuotaWindow(for: kind)?.remainingPercent, remaining.isFinite else { return nil }
+        return remaining
     }
 
     func lifetimeTokens(for kind: PetKind) -> Int64? {

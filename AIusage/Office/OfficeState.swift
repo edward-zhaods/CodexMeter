@@ -79,12 +79,14 @@ struct OfficeOverrides {
 
     let idleTimes: [PetKind: TimeInterval]
     let awakePhases: [PetKind: OfficeAwakePhase]
+    let stamina: [PetKind: Double]
     let edward: OfficeEdwardActivity?
     let forceChat: Bool
 
     init(_ rawValue: String?) {
         var times: [PetKind: TimeInterval] = [:]
         var phases: [PetKind: OfficeAwakePhase] = [:]
+        var stamina: [PetKind: Double] = [:]
         var edward: OfficeEdwardActivity?
         var forceChat = false
         for entry in (rawValue ?? "").split(separator: ",") {
@@ -93,6 +95,11 @@ struct OfficeOverrides {
             }
             guard pair.count == 2 else { continue }
             switch pair[0] {
+            case "codex_stamina", "agy_stamina":
+                if let percent = Double(pair[1]), (0...100).contains(percent) {
+                    stamina[pair[0] == "codex_stamina" ? .codex : .gemini] = percent
+                }
+                continue
             case "edward":
                 if let activity = OfficeEdwardActivity(rawValue: pair[1]) { edward = activity }
                 continue
@@ -129,6 +136,7 @@ struct OfficeOverrides {
         }
         idleTimes = times
         awakePhases = phases
+        self.stamina = stamina
         self.edward = edward
         self.forceChat = forceChat
     }
@@ -137,12 +145,14 @@ struct OfficeOverrides {
 struct OfficeEmployee {
     let kind: PetKind
     let idle: TimeInterval?
+    let stamina: Double?
     var activity: OfficeActivity
 
     var name: String { kind.roleName }
     var station: OfficeStation { OfficeFloor.station(for: kind, activity: activity) }
 
     var status: String {
+        if stamina?.rounded() == 0 { return "没体力了，睡觉中" }
         let elapsed: TimeInterval
         switch activity {
         case .idle, .phone, .exercise: elapsed = idle ?? 0
@@ -180,13 +190,17 @@ struct OfficeRoster {
     let employees: [OfficeEmployee]
     let chat: OfficeChat?
 
-    init(snapshot: PetActivitySnapshot, moods: [PetKind: PetMood], overrides: OfficeOverrides, now: Date) {
+    init(snapshot: PetActivitySnapshot, moods: [PetKind: PetMood], overrides: OfficeOverrides,
+         stamina: [PetKind: Double] = [:], now: Date) {
         let base = PetKind.active.map { kind in
             let latest = moods[kind] == .offline ? nil : snapshot.latest(for: kind)
             let idle = overrides.idleTimes[kind] ?? latest.map { max(0, now.timeIntervalSince($0)) }
+            let remaining = kind == .claude ? nil : overrides.stamina[kind] ?? stamina[kind]
             return OfficeEmployee(
-                kind: kind, idle: idle,
-                activity: .resolve(idle: idle, kind: kind, phase: overrides.awakePhases[kind])
+                kind: kind, idle: idle, stamina: remaining,
+                activity: remaining?.rounded() == 0
+                    ? .sleeping
+                    : .resolve(idle: idle, kind: kind, phase: overrides.awakePhases[kind])
             )
         }
         let eligible = Set(base.filter { employee in

@@ -2,74 +2,68 @@ import SwiftUI
 
 @MainActor
 struct OfficeActors {
+    private static let nameplateHeight: CGFloat = 8
     let ink: OfficeInk
     let tick: Int
 
     private var people: OfficePeopleArt { OfficePeopleArt(ink: ink, tick: tick) }
 
-    func drawEdward(_ edward: OfficeEdwardPose) {
-        let pose: OfficePeopleArt.Pose
-        switch edward.action {
-        case .phone: pose = .phone
-        case .resting: pose = .resting
-        case .walking: pose = .walking
-        case .standing, .inspecting, .waitingForGym, .chatting: pose = .standing
-        case .exercising(let equipment): pose = equipment == .weights ? .lifting : .running
-        }
-        people.draw(.edward, at: edward.motion.point, pose: pose,
-                    facingLeft: edward.motion.walking && edward.motion.facingLeft)
+    static func staminaColor(for remaining: Double, accent: Color) -> Color {
+        if remaining >= 40 { return accent }
+        return MeterTheme.healthColor(for: remaining >= 15 ? .warning : .danger)
     }
 
-    func drawEdwardName(_ edward: OfficeEdwardPose, seatedWorkers: [PetKind]) {
-        let point = CGPoint(x: edward.motion.point.x.rounded(), y: edward.motion.point.y.rounded())
-        let accent = OfficeInk.color(0xF7C78F)
-        nameplate("Edward", at: CGPoint(x: point.x, y: point.y - 23), accent: accent)
-        if case .inspecting(let worker) = edward.action, seatedWorkers.contains(worker), tick % 34 < 24 {
-            let encouragement = worker == .codex ? "加油" : "干得不错"
-            bubble(encouragement, at: CGPoint(x: point.x + 23, y: point.y - 27), accent: accent)
+    func draw(_ cast: [OfficeActor], speech: [OfficePerson: (text: String, accent: Color)]) {
+        for actor in cast.sorted(by: { $0.labelPriority < $1.labelPriority }) {
+            drawLabels(actor, speech: speech[actor.person])
+        }
+        for actor in cast.sorted(by: { $0.point.y < $1.point.y }) {
+            drawFigure(actor)
         }
     }
 
-    func draw(_ employee: OfficeEmployee, at point: CGPoint, walking: Bool, facingLeft: Bool) {
-        let person = OfficePerson.employee(employee.kind)
-        if walking {
-            people.draw(person, at: point, pose: .walking, facingLeft: facingLeft)
-            return
+    private func drawLabels(_ actor: OfficeActor, speech: (text: String, accent: Color)?) {
+        let name: Text
+        if let stamina = actor.stamina {
+            let number = Text("\(Int(stamina.rounded()))%")
+                .foregroundStyle(Self.staminaColor(for: stamina, accent: actor.accent))
+            name = Text("\(actor.name)(体力值\(number))")
+        } else {
+            name = Text(actor.name)
         }
-        let pose: OfficePeopleArt.Pose
-        switch employee.activity {
-        case .working: pose = .typing
-        case .idle, .unobserved: pose = .resting
-        case .phone, .awake(.phone), .awake(.visit): pose = .phone
-        case .exercise, .awake(.gym): pose = employee.station == .gym(.weights) ? .lifting : .running
-        case .visiting(let host):
-            people.draw(person, at: point, pose: .standing, facingLeft: point.x > OfficeFloor.desk(for: host).point.x)
-            return
-        case .chatting:
-            people.draw(person, at: point, pose: .standing, facingLeft: employee.kind == .gemini)
-            return
-        case .sleeping: pose = .sleeping
+        let point = namePoint(for: actor)
+        nameplate(name, at: point, accent: actor.accent, minWidth: actor.minNameWidth)
+        if let speech {
+            bubble(speech.text, above: point, accent: speech.accent)
         }
-        people.draw(person, at: point, pose: pose)
-        if pose == .sleeping {
-            OfficeFloorArt.blanket(ink, at: point, kind: employee.kind)
-            let rise = CGFloat((tick + person.beatOffset) % 23 / 3)
-            ink.label("Zzz", x: point.x + 15, y: point.y - 18 - rise,
+    }
+
+    private func drawFigure(_ actor: OfficeActor) {
+        if actor.pose == .typing {
+            drawWorkScreen(at: actor.point, beat: tick + actor.person.beatOffset)
+        }
+        people.draw(actor.person, at: actor.point, pose: actor.pose, facingLeft: actor.facingLeft)
+        if actor.pose == .sleeping, case .employee(let kind) = actor.person {
+            OfficeFloorArt.blanket(ink, at: actor.point, kind: kind)
+            let rise = CGFloat((tick + actor.person.beatOffset) % 23 / 3)
+            ink.label("Zzz", x: actor.point.x + 15, y: actor.point.y - 18 - rise,
                       size: 6, color: OfficeInk.color(0xCAD0F0))
         }
     }
 
-    func drawName(_ employee: OfficeEmployee, at point: CGPoint, walking: Bool, collaborating: Bool) {
-        let p = CGPoint(x: point.x.rounded(), y: point.y.rounded())
-        let height: CGFloat = !walking && employee.activity == .sleeping ? 30 : 22
-        nameplate(employee.name, at: CGPoint(x: p.x, y: p.y - height), accent: employee.kind.accent)
-        if collaborating {
-            let title = employee.kind == .claude ? "协作中" : "与\(PetKind.claude.roleName)协作"
-            bubble(title, at: CGPoint(x: p.x, y: p.y - height - 12), accent: OfficeInk.color(0xF8D67B))
+    private func namePoint(for actor: OfficeActor) -> CGPoint {
+        CGPoint(x: actor.point.x.rounded(), y: actor.point.y.rounded() - nameOffset(for: actor.pose))
+    }
+
+    private func nameOffset(for pose: OfficePeopleArt.Pose) -> CGFloat {
+        switch pose {
+        case .typing, .resting, .phone: return 22
+        case .standing, .walking, .running, .lifting: return 26
+        case .sleeping: return 30
         }
     }
 
-    func drawWorkScreen(at p: CGPoint, beat: Int) {
+    private func drawWorkScreen(at p: CGPoint, beat: Int) {
         let screen = OfficeFloorArt.screen(at: p)
         let width = [CGFloat(12), 7, 14, 9, 10]
         for line in 0..<4 {
@@ -88,34 +82,106 @@ struct OfficeActors {
         }
     }
 
-    func drawTask(_ task: TaskProgress, at desk: CGPoint, accent: Color) {
-        let title = task.title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        let short = title.count > 5 ? "\(title.prefix(5))…" : title
-        bubble("\(short) \(task.completedCount)/\(task.chunks.count)",
-               at: CGPoint(x: desk.x + 8, y: desk.y - 46), accent: accent)
+    private func nameplate(_ title: Text, at p: CGPoint, accent: Color, minWidth: CGFloat = 24) {
+        let text = ink.context.resolve(title.font(.system(size: 7, weight: .semibold, design: .monospaced))
+            .foregroundStyle(accent))
+        let width = max(minWidth, text.measure(in: CGSize(width: 300, height: 15)).width.rounded(.up) + 6)
+        let x = labelLeft(at: p.x, width: width)
+        ink.box(x, p.y - Self.nameplateHeight / 2, width, Self.nameplateHeight, 0x171B2B)
+        ink.context.draw(text, at: CGPoint(x: x + width / 2, y: p.y))
     }
 
-    func drawConversation(_ title: String, at point: CGPoint, accent: Color, offset: CGSize = .zero) {
-        bubble(title, at: CGPoint(x: (point.x + offset.width).rounded(),
-                                  y: (point.y + offset.height).rounded() - 34), accent: accent)
-    }
-
-    private func nameplate(_ title: String, at p: CGPoint, accent: Color) {
-        let width: CGFloat = title == "Edward" ? 30 : 24
-        ink.box(p.x - width / 2, p.y - 4, width, 8, 0x171B2B)
-        ink.label(title, x: p.x, y: p.y, size: 7, color: accent)
-    }
-
-    private func bubble(_ title: String, at p: CGPoint, accent: Color) {
+    private func bubble(_ title: String, above name: CGPoint, accent: Color) {
         let text = ink.context.resolve(
             Text(title).font(.system(size: 7, weight: .semibold, design: .monospaced))
                 .foregroundStyle(accent)
         )
         let width = max(22, text.measure(in: CGSize(width: 300, height: 15)).width.rounded(.up) + 8)
-        let x = (p.x - width / 2).rounded()
-        ink.box(x, p.y - 5, width, 10, 0x20283A)
-        ink.box(x + 1, p.y - 5, width - 2, 1, 0x566078)
-        ink.box(p.x - 1, p.y + 5, 3, 2, 0x20283A)
-        ink.context.draw(text, at: p)
+        let bubbleHeight: CGFloat = 10
+        let gap: CGFloat = 3
+        let x = labelLeft(at: name.x, width: width)
+        let y = name.y - Self.nameplateHeight / 2 - gap - bubbleHeight
+        ink.box(x, y, width, bubbleHeight, 0x20283A)
+        ink.box(x + 1, y, width - 2, 1, 0x566078)
+        ink.box(name.x - 1, y + bubbleHeight, 3, 1, 0x20283A)
+        ink.context.draw(text, at: CGPoint(x: x + width / 2, y: y + bubbleHeight / 2))
     }
+
+    private func labelLeft(at center: CGFloat, width: CGFloat) -> CGFloat {
+        min(max((center - width / 2).rounded(), 2), OfficeFloor.size.width - width - 2)
+    }
+}
+
+struct OfficeActor {
+    let person: OfficePerson
+    let point: CGPoint
+    let pose: OfficePeopleArt.Pose
+    let facingLeft: Bool
+    let stamina: Double?
+
+    init(_ employee: OfficeEmployee, motion: OfficeWalkPose) {
+        person = .employee(employee.kind)
+        point = motion.point
+        stamina = employee.stamina
+
+        if motion.walking {
+            pose = .walking
+            facingLeft = motion.facingLeft
+            return
+        }
+
+        switch employee.activity {
+        case .working: pose = .typing
+        case .idle, .unobserved: pose = .resting
+        case .phone, .awake(.phone), .awake(.visit): pose = .phone
+        case .exercise, .awake(.gym): pose = employee.station == .gym(.weights) ? .lifting : .running
+        case .visiting, .chatting: pose = .standing
+        case .sleeping: pose = .sleeping
+        }
+
+        switch employee.activity {
+        case .visiting(let host): facingLeft = point.x > OfficeFloor.desk(for: host).point.x
+        case .chatting: facingLeft = employee.kind == .gemini
+        default: facingLeft = false
+        }
+    }
+
+    init(_ edward: OfficeEdwardPose) {
+        person = .edward
+        point = edward.motion.point
+        stamina = nil
+        facingLeft = edward.motion.walking && edward.motion.facingLeft
+        switch edward.action {
+        case .phone: pose = .phone
+        case .resting: pose = .resting
+        case .walking: pose = .walking
+        case .standing, .inspecting, .waitingForGym, .chatting: pose = .standing
+        case .exercising(let equipment): pose = equipment == .weights ? .lifting : .running
+        }
+    }
+
+    var labelPriority: Int {
+        switch person {
+        case .employee(.gemini): return 0
+        case .employee(.codex), .employee(.cursor): return 1
+        case .employee(.claude): return 2
+        case .edward: return 3
+        }
+    }
+
+    var name: String {
+        switch person {
+        case .employee(let kind): return kind.roleName
+        case .edward: return "Edward"
+        }
+    }
+
+    var accent: Color {
+        switch person {
+        case .employee(let kind): return kind.accent
+        case .edward: return OfficeInk.color(0xF7C78F)
+        }
+    }
+
+    var minNameWidth: CGFloat { person == .edward ? 30 : 24 }
 }

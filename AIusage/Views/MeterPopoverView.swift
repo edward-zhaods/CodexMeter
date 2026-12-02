@@ -722,7 +722,7 @@ enum MeterWindowMetrics {
 
     static func layout(in size: CGSize) -> (sceneWidth: CGFloat, sidebarWidth: CGFloat, height: CGFloat) {
         let insideWidth = max(1, size.width - inset * 2)
-        let sidebarWidth = min(max(1, insideWidth * 0.4), min(480, max(220, size.width * 0.3)))
+        let sidebarWidth = min(max(1, insideWidth * 0.4), min(380, max(220, size.width * 0.24)))
         let sceneWidth = max(1, min(
             insideWidth - spacing - sidebarWidth,
             (size.height - inset * 2 - OfficeScene.statusAreaHeight) * aspect
@@ -749,7 +749,7 @@ struct MeterPopoverView: View {
             if visibility.isVisible {
                 let layout = MeterWindowMetrics.layout(in: geometry.size)
                 HStack(alignment: .top, spacing: MeterWindowMetrics.spacing) {
-                    CompanyOfficeView(appState: appState, taskProgress: taskProgress, width: layout.sceneWidth,
+                    CompanyOfficeView(appState: appState, width: layout.sceneWidth,
                                       edwardRoutine: $edwardRoutine, walks: $officeWalks)
                     MeterWindowSidebar(appState: appState, taskProgress: taskProgress)
                         .frame(width: layout.sidebarWidth, height: layout.height)
@@ -768,11 +768,15 @@ private struct MeterWindowSidebar: View {
     let taskProgress: TaskProgressStore
 
     var body: some View {
+        let counts = PetKind.active.reduce(into: [PetKind: Int64]()) { counts, kind in
+            counts[kind] = appState.lifetimeTokens(for: kind)
+        }
+        let total = LifetimeTokenTotal(counts: counts, agyCoverageNote: appState.agyTokenUsage?.coverageNote)
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 8) {
-                heading("累计 Token")
+                tokenHeading(total)
                 ForEach(PetKind.active) { kind in
-                    tokenRow(kind)
+                    tokenRow(kind, count: counts[kind])
                 }
             }
 
@@ -787,7 +791,7 @@ private struct MeterWindowSidebar: View {
                     .foregroundStyle(PetPalette.muted)
             } else {
                 ScrollView {
-                    TaskProgressSection(tasks: taskProgress.tasks, titleLineLimit: 2)
+                    TaskProgressSection(tasks: taskProgress.tasks)
                 }
             }
         }
@@ -804,36 +808,87 @@ private struct MeterWindowSidebar: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    private func tokenRow(_ kind: PetKind) -> some View {
-        let glance = appState.quotaGlance(for: kind)
-        let detail = [glance.primary, glance.secondary].compactMap { $0 }.joined(separator: " · ")
-        return HStack(alignment: .top, spacing: 8) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("\(kind.roleName)（\(kind.meterProvider.title)）")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(kind.accent)
+    private func tokenHeading(_ total: LifetimeTokenTotal) -> some View {
+        let figure = HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Text("合计")
+                .font(.system(size: 11))
+                .foregroundStyle(PetPalette.muted)
+            Text((total.value.map(compactTokenText) ?? "—") + (total.hasMissingProviders ? "*" : ""))
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(PetPalette.text)
+                .monospacedDigit()
+        }
+        .fixedSize()
 
-                Text(detail)
-                    .font(.system(size: 11))
-                    .foregroundStyle(PetPalette.muted)
+        return HStack(alignment: .firstTextBaseline) {
+            heading("累计 Token")
+            Spacer(minLength: 8)
+            if let note = total.coverageNote {
+                figure.help(note)
+            } else {
+                figure
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .lineLimit(1)
+    }
 
-            VStack(alignment: .trailing, spacing: 3) {
-                Text(appState.lifetimeTokens(for: kind).map(compactTokenText) ?? "—")
+    private func tokenRow(_ kind: PetKind, count: Int64?) -> some View {
+        let glance = appState.quotaGlance(for: kind)
+        let detail = kind == .claude ? glance.primary : glance.secondary ?? ""
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("\(kind.roleName)（\(kind.meterProvider.title)）")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(kind.accent)
+                .fixedSize()
+
+            Text(detail)
+                .font(.system(size: 11))
+                .foregroundStyle(PetPalette.muted)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(count.map(compactTokenText) ?? "—")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(PetPalette.text)
                     .monospacedDigit()
 
                 if kind == .gemini, let note = appState.agyTokenUsage?.coverageNote {
-                    Text(note)
-                        .font(.system(size: 10))
+                    Text("*")
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(PetPalette.muted)
+                        .help("\(note) Token")
                 }
             }
             .fixedSize()
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+struct LifetimeTokenTotal {
+    let value: Int64?
+    let hasMissingProviders: Bool
+    let coverageNote: String?
+
+    init(counts: [PetKind: Int64], agyCoverageNote: String?) {
+        let values = PetKind.active.compactMap { counts[$0] }
+        value = values.isEmpty ? nil : values.reduce(0) { total, count in
+            let (sum, overflow) = total.addingReportingOverflow(count)
+            return overflow ? Int64.max : sum
+        }
+
+        let missing = PetKind.active.filter { counts[$0] == nil }
+        hasMissingProviders = !missing.isEmpty
+        var notes: [String] = []
+        if hasMissingProviders {
+            let names = missing.map { $0.meterProvider.title }.joined(separator: "、")
+            notes.append("未计入 \(names)（暂无累计数据）。")
+        }
+        if counts[.gemini] != nil, let agyCoverageNote {
+            notes.append("AGY \(agyCoverageNote) Token。")
+        }
+        coverageNote = notes.isEmpty ? nil : notes.joined(separator: "\n")
     }
 }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum OfficePerson {
+enum OfficePerson: Hashable {
     case employee(PetKind)
     case edward
 
@@ -85,6 +85,10 @@ struct OfficePeopleArt {
 
     let ink: OfficeInk
     let tick: Int
+
+    func drawPortrait(for kind: PetKind, at point: CGPoint, working: Bool) {
+        draw(.employee(kind), at: point, pose: working ? .typing : .resting)
+    }
 
     func draw(_ person: OfficePerson, at point: CGPoint, pose: Pose, facingLeft: Bool = false) {
         let profile: Profile

@@ -21,6 +21,7 @@ AGY 的累计 Token 来自本机 `~/.gemini/antigravity-cli/brain` 下的会话�
 `claude=working,codex=50m,agy=3h,edward=sofa`。员工可设为工作中或指定闲置时长，
 在醒后时长上加 `@gym`、`@phone` 或 `@visit` 可固定阶段，例如 `agy=10h@gym`。
 `chat=on` 可让至少两名醒着的空闲员工在大厅集合。
+`codex_stamina=0` 或 `agy_stamina=35` 可覆盖体力值，体力显示为 0% 时会在宿舍睡觉。
 Edward 支持 `phone`（老板椅）、`sofa`（沙发）、`walk`（闲逛）和 `gym`（健身）。
 
 ## 运行要求

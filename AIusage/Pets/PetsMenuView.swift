@@ -81,14 +81,12 @@ struct AgentStatusPanel: View {
     }
 
     static var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.4.1"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.4.2"
     }
 
     private func row(_ kind: PetKind, frame: Int) -> some View {
         let mood = appState.petMoods[kind] ?? .idle
-        let pose: PetPose = mood == .working ? .working : .idle
-        let shownFrame = mood == .working ? PetPixels.frameIndex(for: kind, frame: frame) : 0
-        let sprite = PetPixels.image(for: kind, pose: pose, frame: shownFrame)
+        let sprite = PetPixels.portrait(for: kind, mood: mood, frame: frame)
         let glance = appState.quotaGlance(for: kind)
         return HStack(spacing: 10) {
             Image(nsImage: sprite)
