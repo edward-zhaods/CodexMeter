@@ -3,7 +3,7 @@
   "checkpoint_id": "01M8TZ14F98RHVZ7GE40D67YJA",
   "strategy": "manual-commit",
   "branch": "feat/task-progress",
-  "checkpoints_count": 1,
+  "checkpoints_count": 2,
   "files_touched": [
     "AIusage.xcodeproj/project.pbxproj",
     "AIusage/Agy/AgyUsageModels.swift",
@@ -17,6 +17,7 @@
     "AIusage/Office/OfficeState.swift",
     "AIusage/Office/OfficeWalk.swift",
     "AIusage/Pets/PetModels.swift",
+    "AIusage/Pets/PetsMenuView.swift",
     "AIusage/Tasks/TaskProgressSection.swift",
     "AIusage/Views/AgyUsageView.swift",
     "AIusage/Views/MeterPopoverView.swift",
@@ -29,25 +30,32 @@
       "compact_transcript": "/0/transcript.jsonl",
       "content_hash": "/0/content_hash.txt",
       "prompt": "/0/prompt.txt"
+    },
+    {
+      "metadata": "/1/metadata.json",
+      "transcript": "/1/full.jsonl",
+      "compact_transcript": "/1/transcript.jsonl",
+      "content_hash": "/1/content_hash.txt",
+      "prompt": "/1/prompt.txt"
     }
   ],
   "token_usage": {
-    "input_tokens": 93092,
+    "input_tokens": 188523,
     "cache_creation_tokens": 0,
-    "cache_read_tokens": 2434944,
-    "output_tokens": 32214,
-    "api_call_count": 34,
+    "cache_read_tokens": 5452288,
+    "output_tokens": 56163,
+    "api_call_count": 74,
     "subagent_tokens_complete": true
   },
   "redaction": {
-    "replacements": 8645,
+    "replacements": 20415,
     "layers": {
       "betterleaks": 0,
       "connection_string": 0,
       "credential_key": 0,
       "credential_value": 0,
       "credentialed_uri": 0,
-      "entropy": 8645,
+      "entropy": 20415,
       "key_context": 0,
       "provider_token": 0,
       "shell_stdin": 0

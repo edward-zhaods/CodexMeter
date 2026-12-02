@@ -1,0 +1,56 @@
+# AIusage 详情窗口只留公司房间 + 右侧状态栏
+
+角色声明：你是本任务的开发人员。直接实现，不要委派给其他 CLI 或代理，完成后把交付说明作为最终回复。
+
+## 背景
+AIusage（`/Users/edward/Desktop/AIusage`，Swift 6 + SwiftUI，macOS 14+）。上一个任务你已在详情窗口（`AIusage/Views/MeterPopoverView.swift`，由 `MenuBarController.showMeterWindow()` 打开）加了“公司”页签（`AIusage/Office/`）。菜单栏弹出菜单是 `AIusage/Pets/PetsMenuView.swift`：三行 agent（像素宠物、名字、剩余额度/今日 Token、重置时间、工作中/闲着胶囊）+ 任务进度区（`AIusage/Tasks/TaskProgressSection.swift`，`TaskProgressStore`）+ 退出/版本行。
+工作区里有前两次未提交的改动（改名 + 公司页签），保留并在其上继续。
+
+## 目标（Edward 原话：页面里 Claude、Codex、AGY 全去掉，公司 tab 也不展示，只要这个房间；把菜单的内容在房间右侧同步放一份）
+1. 详情窗口不再有任何页签，也不再显示 Claude / Codex / AGY 的详情页（Token 卡片、模型用量、活动热力图、刷新/退出等）。窗口内容 = **左边公司房间场景 + 右边一列侧栏**，场景底部那条状态文字栏保留。
+2. 右侧侧栏内容与菜单栏弹出菜单**完全一致且同步**：三行 agent（领导/劳工A/劳工B，含像素宠物动画、额度、重置时间、状态胶囊）、分隔线、任务进度区（规则与菜单相同：最多 10 条、完成即消失等）、分隔线、退出 + 版本号。
+   - 必须复用同一份视图代码，不要复制一份：把 `PetsMenuView` 的内容抽成可复用的组件（例如 `AgentStatusPanel`），菜单和侧栏都用它；菜单外观、尺寸保持不变。
+   - 侧栏在窗口里时，点 agent 行不需要再跳转（可以无动作或仅高亮），菜单里点 agent 仍然打开这个窗口。
+   - 侧栏可见期间任务进度每 4 秒刷新（与菜单打开时一样），窗口关闭/最小化/不可见时停止。菜单和窗口同时打开时不要互相把对方的刷新停掉（`TaskProgressStore` 用引用计数或各自一个实例都可以，自己选简单可靠的）。
+3. 窗口尺寸：按“场景 + 侧栏”重新定合适的默认尺寸与布局，场景等比缩放、像素不糊，侧栏固定宽度（与菜单同宽左右），垂直方向侧栏顶部对齐场景。窗口仍居中打开。公司动画只在窗口可见时跑（沿用你上次的可见性判断）。
+4. 清理：删除已不可达的页签/详情页代码路径（`selectedProvider` 驱动的详情内容、`showsCompany` 等）。为了降低风险，`ClaudeUsageView.swift`、`AgyUsageView.swift`、`CursorUsageView.swift`、`QuotaCard.swift` 等文件如果删除会牵连数据层，可以保留但不再被窗口引用；数据层（额度/Token 拉取、`quotaGlance`）必须保留，因为菜单和侧栏要用。`SettingsView` 若仍有入口则保留。
+5. 版本号升到 0.4.0；README 的功能描述同步（详情窗口 = 公司房间 + 状态侧栏）。
+
+## 实现约束
+- 遵守 Swift 6 严格并发，不引入依赖；新增/删除文件同步 `AIusage.xcodeproj/project.pbxproj`。
+- 范围只限 AIusage 仓库。
+
+## 先切块
+开工前按文末“进度上报”切块并上报。
+
+## 自验要求（贴命令和结果）
+1. `AIUSAGE_INSTALL=0 OUT_DIR=<临时目录> ./scripts/build-clt.sh` 构建成功。
+2. 离屏渲染**整个详情窗口内容**为 PNG（`AIUSAGE_OFFICE_OVERRIDE='claude=working,codex=25m,agy=3h'`，再配一个临时 `AIUSAGE_DEV_TASKS_DIR` 放 2 个运行中任务），自己打开确认：无页签、左房间右侧栏、侧栏内容与菜单一致。再单独渲染一次菜单 `PetsMenuView`，确认外观与改动前一致。写出 PNG 绝对路径。
+3. 说明菜单与窗口同时打开时任务刷新如何互不干扰。
+4. 证据级别 Source / Local。
+
+## 交付格式
+变更说明、改动文件列表、diff 摘要、自验命令与结果（含 PNG 路径）、证据级别、已知问题/未做项。
+
+## 执行边界
+- 分支 `feat/task-progress` 由 Claude 管理。不要执行任何 git 写操作，只改工作区文件。
+- 不安装软件，不改系统配置，不启动/杀掉正在运行的 AIusage 进程，构建一律 `AIUSAGE_INSTALL=0`。
+
+## 高危操作约束（派发脚本自动附加，每个任务都适用）
+你有本机、集群和服务器的权限，但本任务只做开发和本地测试。下面这些操作**一律不做**；确实需要时停下，在最终回复里写明要做什么、为什么，由 Claude 决定。
+1. Git：不 commit、push、merge、rebase、reset、stash、checkout/switch 分支、删分支或 tag，不改 git 配置。只改工作区文件。
+2. 删除：不删仓库外的任何文件；仓库内只删本任务明确要删的文件；不用 `rm -rf` 删目录（本任务自己建的临时目录除外）。
+3. 远端数据库：不连 9.36、9130 或任何远端库做写操作（迁移、DDL、INSERT/UPDATE/DELETE、TRUNCATE）。本机测试库（local-db-test 起的临时容器）不受限。
+4. 集群：不执行 kubectl/helm 的 apply、create、delete、patch、edit、scale、rollout、set、label、annotate、drain、cordon，不 exec 进 Pod 改东西；只读的 get/describe/logs 可以。
+5. 服务器：不 SSH 到服务器做写操作、重启服务、改配置、装软件；只读查看可以。
+6. 本机环境：不改 `~/.kube`、`~/.ssh`、`~/.codex`、`~/.claude`（任务目录除外）、shell 配置；不全局安装或升级软件（brew、npm -g、pip 全局）；不删别人的 Docker 容器、镜像、卷，不 `docker system prune`。
+7. 对外：不建 MR/PR、不发消息、不调用会改远端状态的 API（GitLab、IM、监控平台等）。
+8. 密钥：不打印、不写进代码或日志、不提交 token、密码、私钥。
+
+## 进度上报（派发脚本自动附加，每个任务都适用）
+Edward 在菜单栏 App 里看你的实时进度，必须按下面做：
+1. 动手写代码前，先把本任务切成 5–20 块可独立完成的小块（大任务接近 20 块，小任务 5 块左右），每块一句中文短标题，然后执行一次：
+   `python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/03-office-only-window plan "第1块标题" "第2块标题" ...`
+2. 开始某块时（可选）：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/03-office-only-window start <序号>`；完成某块后立刻：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/03-office-only-window done <序号>`（序号从 1 开始）。
+3. 返修时如果已有切块，继续沿用；返修内容需要新增工作就重新 `plan`，已完成的块也写进去后再逐个 `done`。
+4. 只用这个脚本改 progress.json，不手写。脚本失败不影响开发，但要在最终回复里说明。
