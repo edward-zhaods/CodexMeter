@@ -1,0 +1,82 @@
+# AIusage 公司办公室动画
+
+角色声明：你是本任务的开发人员。直接实现，不要委派给其他 CLI 或代理，完成后把交付说明作为最终回复。
+
+## 背景
+AIusage（`/Users/edward/Desktop/AIusage`，Swift 6 + SwiftUI，macOS 14+ 菜单栏应用）。点菜单里的某个 agent 会打开详情窗口（`AIusage/Views/MeterPopoverView.swift`），顶部有 `Claude / Codex / AGY` 三个页签（`providerSwitch`，绑定 `appState.selectedProvider`）。
+角色：Claude = 领导，Codex = 劳工A，AGY = 劳工B，Edward 是老板。工作状态来自 `AppState.petMoods` 和 `PetActivityProbe`（每 20 秒扫一次各 agent 会话文件的最新修改时间，180 秒内有修改 = 工作中）。任务进度来自 `AIusage/Tasks/`（`~/.claude/dev-tasks/*/*/progress.json`）。宠物像素形象在 `AIusage/Pets/PetPixels.swift`。
+
+工作区里已经有一批**未提交的改名改动**（领导/劳工A/劳工B、AGY 大写，共 7 个文件），保留它们，在其上继续开发。
+
+## 目标
+在详情窗口页签里加第 4 个页签 **“公司”**，放在最右边。选中后，页签下面的整块内容区换成一个像素风俯视办公室动画场景，直观看到谁在工作、谁在休息、谁在协作。参考思路：Star-Office-UI（像素办公室，按状态把角色放到不同区域、头顶气泡、状态文字）。**只借鉴思路，美术必须全部原创**：用代码画像素（SwiftUI `Canvas` 或预先生成的 `NSImage`，参考 `PetPixels.swift` 的做法），不下载、不引用任何外部图片或素材。
+
+## 场景布局（俯视，像素风，与现有深色主题协调）
+- **Edward 老板办公室**：最大的房间，大办公桌、老板椅、沙发、绿植。Edward 是新画的人物形象（原创像素小人），**永远坐在老板椅上摸鱼玩手机**（低头看手机、手指点动、偶尔冒出 📱/“哈哈” 类小气泡）。
+- **Claude 领导办公室**：中等大小，一张办公桌。
+- **大厅**：劳工A（Codex）、劳工B（AGY）各一个工位（桌子 + 显示器 + 椅子），另有一张沙发（休息区）。
+- **健身房**：跑步机、哑铃等，至少 3 个可用位置。
+- **宿舍**：3 张床（领导、劳工A、劳工B 各一张）。
+- 房间之间有门，角色在不同地点之间**沿门走过去**（简单的路径点插值即可，走路时有走路帧），不要瞬移。
+- 每个 agent 头顶有名牌（“领导”“劳工A”“劳工B”），颜色用各自的 `PetKind.accent`。agent 形象沿用 `PetPixels` 里对应宠物的像素形象（可以为坐姿、走路、睡觉、举铁、看手机补画姿势，也可以用现有帧做位移和轻微变形来表达）。
+
+## 状态规则（Claude、Codex、AGY 三个 agent 都适用）
+以“距最近一次活动的时长” idle 判断（最近活动 = `PetActivitySnapshot.latest(for:)`）：
+| 条件 | 位置与动画 |
+|---|---|
+| 工作中（< 180 秒，与 `PetMood.working` 一致） | 坐在自己工位，对着电脑**疯狂乱打字**（快速手部/身体抖动、键盘飞字符、显示器闪烁代码行） |
+| 空闲 < 20 分钟 | 坐在自己工位发呆（慢呼吸动画） |
+| 20–40 分钟 | 去沙发看手机（领导回自己办公室的位置也行，劳工去大厅沙发） |
+| 40 分钟 – 2 小时 | 去健身房健身（跑步机/举铁动画） |
+| ≥ 2 小时，或从未有活动 / 离线 | 去宿舍自己的床上睡觉（飘 Zzz） |
+
+- **协作**：领导工作中、同时至少一个劳工工作中 → 场景显示协作提示（例如领导和该劳工头顶同时出现“协作中”气泡，或两者之间画一条虚线/闪动连线，任选一种好看的）。
+- 劳工如果有进行中的任务（progress.json，agent=codex/agy，status=planning/running），工位上方显示小气泡：任务标题（截断）+ `10/20`。
+- 场景下方或角落一行状态栏文字：例如“领导：工作中 · 劳工A：健身 52 分钟 · 劳工B：睡觉 3 小时”。
+
+## 实现约束
+- 新代码放 `AIusage/Office/`。新增文件如需登记到 `AIusage.xcodeproj/project.pbxproj` 一并登记（`scripts/build-clt.sh` 自动收集 `.swift`）。
+- 页签选择：“公司”不是 `MeterProvider`，自己设计选择状态（例如在 AppState 或视图里加一个 `showsCompany` 之类的状态）。不要破坏现有三个页签和菜单点 agent 跳转到对应页签的行为（点菜单 agent 时应切回该 agent 页签）。
+- 动画用 `TimelineView` 驱动，8–12 fps 足够；**只有公司页签可见时才跑动画**，窗口关闭或切到别的页签时停止，CPU 占用要低。场景按可用区域等比缩放，像素不糊（最近邻缩放）。
+- 活动时间：AppState 里把 `petActivity` 的最近活动时间以只读方式暴露出来给场景用；公司页签可见时可以把活动探测间隔从 20 秒缩短到 5 秒，不可见时恢复。
+- **调试覆盖**：支持环境变量 `AIUSAGE_OFFICE_OVERRIDE`，例如 `claude=working,codex=25m,agy=3h`（值为 `working` 或时长 `Nm`/`Nh`），设置后用它代替真实空闲时长，方便截图验收。不设置时没有任何影响。
+- 遵守 Swift 6 严格并发，不引入第三方依赖。范围只限 AIusage 仓库。
+
+## 先切块
+开工前按文末“进度上报”切块（这个任务建议 15–20 块）并上报。
+
+## 自验要求（交付前必须做，贴命令和结果）
+1. `AIUSAGE_INSTALL=0 OUT_DIR=<临时目录> ./scripts/build-clt.sh` 构建成功。
+2. 写一个离屏渲染小程序（放临时目录，不进仓库），用 `ImageRenderer` 把公司场景渲染成 PNG，至少这几组 `AIUSAGE_OFFICE_OVERRIDE`：
+   - `claude=working,codex=working,agy=working`（三人打字 + 协作提示）
+   - `claude=10m,codex=25m,agy=50m`（发呆 / 沙发看手机 / 健身）
+   - `claude=3h,codex=3h,agy=3h`（三人睡觉）
+   自己打开 PNG 看过，确认位置和形象正确，在交付说明里写出 PNG 绝对路径。
+3. 说明状态→位置的映射函数在哪、边界（20m/40m/2h）怎么处理，以及如何保证切走页签后动画停止。
+4. 证据级别 Source / Local。
+
+## 交付格式
+变更说明、改动文件列表、diff 摘要、自验命令与结果（含 PNG 路径）、证据级别、已知问题/未做项。
+
+## 执行边界
+- 当前分支 `feat/task-progress`，由 Claude 管理。不要执行任何 git 写操作，只改工作区文件。
+- 不安装软件，不改系统配置，不启动/杀掉正在运行的 AIusage 进程，不覆盖 `~/Applications/AIusage.app`（构建一律 `AIUSAGE_INSTALL=0`）。
+
+## 高危操作约束（派发脚本自动附加，每个任务都适用）
+你有本机、集群和服务器的权限，但本任务只做开发和本地测试。下面这些操作**一律不做**；确实需要时停下，在最终回复里写明要做什么、为什么，由 Claude 决定。
+1. Git：不 commit、push、merge、rebase、reset、stash、checkout/switch 分支、删分支或 tag，不改 git 配置。只改工作区文件。
+2. 删除：不删仓库外的任何文件；仓库内只删本任务明确要删的文件；不用 `rm -rf` 删目录（本任务自己建的临时目录除外）。
+3. 远端数据库：不连 9.36、9130 或任何远端库做写操作（迁移、DDL、INSERT/UPDATE/DELETE、TRUNCATE）。本机测试库（local-db-test 起的临时容器）不受限。
+4. 集群：不执行 kubectl/helm 的 apply、create、delete、patch、edit、scale、rollout、set、label、annotate、drain、cordon，不 exec 进 Pod 改东西；只读的 get/describe/logs 可以。
+5. 服务器：不 SSH 到服务器做写操作、重启服务、改配置、装软件；只读查看可以。
+6. 本机环境：不改 `~/.kube`、`~/.ssh`、`~/.codex`、`~/.claude`（任务目录除外）、shell 配置；不全局安装或升级软件（brew、npm -g、pip 全局）；不删别人的 Docker 容器、镜像、卷，不 `docker system prune`。
+7. 对外：不建 MR/PR、不发消息、不调用会改远端状态的 API（GitLab、IM、监控平台等）。
+8. 密钥：不打印、不写进代码或日志、不提交 token、密码、私钥。
+
+## 进度上报（派发脚本自动附加，每个任务都适用）
+Edward 在菜单栏 App 里看你的实时进度，必须按下面做：
+1. 动手写代码前，先把本任务切成 5–20 块可独立完成的小块（大任务接近 20 块，小任务 5 块左右），每块一句中文短标题，然后执行一次：
+   `python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/02-company-office plan "第1块标题" "第2块标题" ...`
+2. 开始某块时（可选）：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/02-company-office start <序号>`；完成某块后立刻：`python3 /Users/edward/.claude/skills/edward-dev-workflow/scripts/progress.py /Users/edward/.claude/dev-tasks/aiusage/02-company-office done <序号>`（序号从 1 开始）。
+3. 返修时如果已有切块，继续沿用；返修内容需要新增工作就重新 `plan`，已完成的块也写进去后再逐个 `done`。
+4. 只用这个脚本改 progress.json，不手写。脚本失败不影响开发，但要在最终回复里说明。
